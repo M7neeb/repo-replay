@@ -54,6 +54,7 @@ export interface YearData {
 
 export const WEEK = 7 * 86400;
 export const MAX_YEARS = 25;
+const COPY_MIN = 20;
 
 export const yearStart = (year: number) => Date.UTC(year, 0, 1) / 1000;
 
@@ -74,6 +75,11 @@ export interface Profile {
   years: YearHeader[];
   /** every repo they committed to, most commits first */
   committed: { repo: string; commits: number; first: number }[];
+  /**
+   * Repos whose commits are exactly another repo's, week for week (translation copies, mirrors). GitHub
+   * counts them again; the replay shows them once, under the repo they copy.
+   */
+  copies: { repo: string; of: string; commits: number }[];
   /** commits per week from week0, all repos together */
   weeks: number[];
   week0: number;
@@ -120,9 +126,24 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
       });
     }
   }
-  const committed = [...repoIndex].map(([repo, k]) => ({ repo, k, commits: byRepo[k].reduce((a, b) => a + b, 0), first: firstAt[k] }))
+  const all = [...repoIndex].map(([repo, k]) => ({ repo, k, commits: byRepo[k].reduce((a, b) => a + b, 0), first: firstAt[k] }))
     .filter((r) => r.commits > 0)
     .sort((a, b) => b.commits - a.commits || (a.repo < b.repo ? -1 : 1));
+  // a handful of commits can match by chance; a real copy repeats a long history week for week
+  const copies: Profile['copies'] = [];
+  const histories = new Map<string, string>();
+  const committed = all.filter((r) => {
+    if (r.commits < COPY_MIN) return true;
+    const key = byRepo[r.k].join(',');
+    const of = histories.get(key);
+    if (of === undefined) {
+      histories.set(key, r.repo);
+      return true;
+    }
+    copies.push({ repo: r.repo, of, commits: r.commits });
+    byRepo[r.k].forEach((n, w) => (weeks[w] -= n));
+    return false;
+  });
   const sum = (f: (y: YearHeader) => number) => sorted.reduce((s, y) => s + f(y), 0);
   return {
     login: user.login,
@@ -134,6 +155,7 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
     repos: user.repos,
     years: sorted.map(({ kind, login, year, readAt, commits, pullRequests, issues, reviews, private: p, unplaced }) => ({ kind, login, year, readAt, commits, pullRequests, issues, reviews, private: p, unplaced })),
     committed: committed.map(({ repo, commits, first }) => ({ repo, commits, first })),
+    copies,
     weeks,
     week0,
     byRepo: committed.map((r) => byRepo[r.k]),

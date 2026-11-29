@@ -84,3 +84,21 @@ it('says when there is no such person', async () => {
   await expect(loadProfile('nobody-here', { api: apiFor(env) })).rejects.toMatchObject({ kind: 'not_found' });
   expect(LoadError).toBeDefined();
 });
+
+it('shows a repo that copies another’s commits week for week only once', async () => {
+  const days = (repo: string, every: number) => Array.from({ length: 30 }, (_, i) => [repo, at('2021-02-01T12:00:00Z') + i * every * DAY, 2] as [string, number, number]);
+  const bob: FakeUser = {
+    login: 'bob',
+    createdAt: at('2020-01-01T00:00:00Z'),
+    days: [...days('rollup/rollup', 3), ...days('rollup/rollup-docs-az', 3), ...days('bob/own', 5), ['bob/tiny', at('2021-02-01T12:00:00Z'), 2], ['bob/tiny-copy', at('2021-02-01T12:00:00Z'), 2]],
+  };
+  gh = fakeGitHub([], { users: [bob] });
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => gh.fetch(String(input), init));
+  const { profile } = await loadProfile('bob', { api: apiFor(env) });
+  expect(profile.copies).toEqual([{ repo: 'rollup/rollup-docs-az', of: 'rollup/rollup', commits: 60 }]);
+  // two commits in the same week can match by chance, so small repos are never called copies
+  expect(profile.committed.map((r) => r.repo)).toEqual(['bob/own', 'rollup/rollup', 'bob/tiny', 'bob/tiny-copy']);
+  // the weeks count each history once; GitHub's own total still has every copy
+  expect(profile.weeks.reduce((a, b) => a + b, 0)).toBe(124);
+  expect(profile.totals.commits).toBe(184);
+});

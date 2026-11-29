@@ -135,7 +135,7 @@
 
 <section class="player" bind:this={section} aria-label="Replay of {profile.login} on GitHub">
   <div class="intro">
-    <h1 class="who">{profile.login}{#if profile.name && profile.name !== profile.login} <span>{profile.name}</span>{/if}</h1>
+    <h1 class="who">{profile.login}{#if profile.name && profile.name !== profile.login}{' '}<span>{profile.name}</span>{/if}</h1>
     <p class="meta">
       On GitHub since {monthYear(profile.createdAt)} · {fmt(profile.publicRepos)} public {profile.publicRepos === 1 ? 'repo' : 'repos'}
       · {compact(profile.stars)} {profile.stars === 1 ? 'star' : 'stars'} on them · {compact(profile.followers)} {profile.followers === 1 ? 'follower' : 'followers'}
@@ -206,7 +206,8 @@
     <p class="foot">
       The same numbers as the green squares on GitHub: public work only.
       {#if profile.totals.private}{fmt(profile.totals.private)} private contributions are counted in GitHub's totals but have no names.{/if}
-      {#if profile.totals.unplaced}{fmt(profile.totals.unplaced)} commits from very busy weeks are in the totals but not in the replay.{/if}
+      {#if profile.copies.length}{profile.copies.length === 1 ? '1 repo has' : `${profile.copies.length} repos have`} exactly the same commits as another (copies such as translations), so {profile.copies.length === 1 ? 'it is' : 'they are'} shown once.{/if}
+      {#if profile.totals.unplaced}{fmt(profile.totals.unplaced)} commits went to repos GitHub doesn’t list by name for their year (it lists 100 a year), so they’re in the totals but not in the replay.{/if}
       {note}
     </p>
   </aside>

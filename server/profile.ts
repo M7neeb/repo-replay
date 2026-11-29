@@ -22,7 +22,7 @@ export const YEAR = `query Year($login: String!, $from: DateTime!, $to: DateTime
     contributionsCollection(from: $from, to: $to) {
       totalCommitContributions totalPullRequestContributions totalIssueContributions
       totalPullRequestReviewContributions restrictedContributionsCount
-      commitContributionsByRepository(maxRepositories: 25) {
+      commitContributionsByRepository(maxRepositories: 100) {
         repository { nameWithOwner isPrivate }
         contributions(first: 100, after: $after) {
           pageInfo { hasNextPage endCursor }
