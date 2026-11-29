@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { Tween } from 'svelte/motion';
+  import { cubicOut } from 'svelte/easing';
+  import { fly } from 'svelte/transition';
   import type { Profile } from '../../shared/profile';
   import { fmt, monthYear, rowAt } from '../../shared/chart';
   import { captionParts, clock, compact, durationFor, momentAt, personCardUrl, personSnippet, timeAt } from './playback';
@@ -32,6 +35,12 @@
 
   const t = $derived(timeAt(model, progress));
   const row = $derived(rowAt(model, t));
+  // the count runs up (or down) to each new snapshot instead of jumping; the caption eases in under it
+  const counted = new Tween(0, { duration: reduceMotion ? 0 : 320, easing: cubicOut });
+  $effect(() => {
+    counted.target = row.files;
+  });
+  const enter = { y: reduceMotion ? 0 : 10, duration: reduceMotion ? 0 : 280, easing: cubicOut };
   const caption = $derived.by(() => {
     const recent = momentAt(model.moments, t, model.t1 - model.t0);
     if (recent) return recent.caption;
@@ -144,12 +153,12 @@
       · {compact(profile.stars)} {profile.stars === 1 ? 'star' : 'stars'} on them · {compact(profile.followers)} {profile.followers === 1 ? 'follower' : 'followers'}
     </p>
     <div class="now">
-      <span class="count" data-testid="count">{fmt(row.files)} {row.files === 1 ? 'commit' : 'commits'}</span>
+      <span class="count" data-testid="count" data-value={row.files}>{fmt(counted.current)} {row.files === 1 ? 'commit' : 'commits'}</span>
       <span class="when" data-testid="when">by {monthYear(row.at)}</span>
     </div>
     <p class="caption" data-testid="caption">
       {#if caption}
-        {#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
+        {#key caption}<span class="said" in:fly={enter}>{#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}</span>{/key}
       {:else}&nbsp;{/if}
     </p>
   </div>
@@ -245,6 +254,7 @@
   .count { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
   .when { color: var(--muted); font-variant-numeric: tabular-nums; }
   .caption { font-size: 22px; line-height: 1.3; font-weight: 500; margin: 10px 0 8px; max-width: 32ch; min-height: 2.6em; text-wrap: balance; }
+  .said { display: inline-block; }
   .caption code { font: 600 0.9em ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
   .views { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); margin: 4px 0 10px; }
   .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }

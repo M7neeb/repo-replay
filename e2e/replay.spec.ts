@@ -246,7 +246,7 @@ test('a profile link replays what the person did, year by year', async ({ page }
   for (let i = 1; i <= 40; i++) {
     const at = String(Math.min(1000, i * 26 - 7));
     await page.getByRole('slider', { name: 'Position in the replay' }).fill(at);
-    const count = Number((await page.getByTestId('count').innerText()).replace(/\D/g, ''));
+    const count = Number(await page.getByTestId('count').getAttribute('data-value'));
     const listed = (await page.locator('.rows li .n').allInnerTexts()).reduce((s, n) => s + Number(n.replace(/\D/g, '')), 0);
     expect(listed, `at ${at}`).toBe(count);
   }
@@ -257,4 +257,29 @@ test('a profile link replays what the person did, year by year', async ({ page }
   await expect(line).toContainText('/api/card/ana.svg?theme=dark');
   await page.getByText('your repos').click();
   await expect(line).toContainText('/api/card/ana.svg?style=graph&amp;theme=dark');
+});
+
+test('the ending sums up the project, and leaves out people when the history was only sampled', async ({ page }) => {
+  await serveSaved(page);
+  await page.goto('/sveltejs/svelte');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  const ending = page.locator('.ending');
+  await expect(ending).toContainText('svelte in 10 years');
+  await expect(ending.locator('dt')).toHaveText(['commits', 'people', 'files', 'stars']);
+  await expect(ending.locator('dd').first()).toHaveText('4');
+
+  await page.unrouteAll();
+  await serveSaved(page, 'big', 'kernel', { sampled: true });
+  await page.goto('/big/kernel');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  await expect(page.locator('.ending dt')).toHaveText(['commits', 'files', 'stars']);
+});
+
+test('the table leaves out new people when the history was only sampled', async ({ page }) => {
+  await serveSaved(page, 'big', 'kernel', { sampled: true });
+  await page.goto('/big/kernel');
+  await page.getByText('Show as a table').click();
+  await expect(page.getByRole('columnheader')).toHaveText(['Year', 'Commits', 'Files']);
 });

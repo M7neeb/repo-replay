@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { Tween } from 'svelte/motion';
+  import { cubicOut } from 'svelte/easing';
+  import { fade, fly } from 'svelte/transition';
   import type { Replay } from '../../shared/replay';
   import { chartModel, fmt, monthYear, rowAt, slot } from '../../shared/chart';
   import { Stage, stageData, type View } from './stage';
@@ -47,8 +50,31 @@
 
   const t = $derived(timeAt(model, progress));
   const row = $derived(rowAt(model, t));
+  // the count runs up (or down) to each new snapshot instead of jumping; the caption eases in under it
+  const counted = new Tween(0, { duration: reduceMotion ? 0 : 320, easing: cubicOut });
+  $effect(() => {
+    counted.target = row.files;
+  });
+  const enter = { y: reduceMotion ? 0 : 10, duration: reduceMotion ? 0 : 280, easing: cubicOut };
   const caption = $derived(captionAt(model, t));
   const table = $derived(summarize(replay));
+  // the numbers the replay ends on: what it built up to, and what people think of it today
+  const ending = $derived.by(() => {
+    const r = replay.repo;
+    const days = Math.max(1, Math.round((r.headAt - r.firstAt) / 86400));
+    const years = Math.round(days / 365.25);
+    const age = days >= 400 ? `${years} years` : days >= 60 ? `${Math.round(days / 30.44)} months` : `${days} ${days === 1 ? 'day' : 'days'}`;
+    const cells: [string, string][] = [[fmt(r.commits), r.commits === 1 ? 'commit' : 'commits']];
+    // a sampled history only met some of the people who worked on it, so it doesn't count them
+    if (!r.sampled) cells.push([fmt(table.people), table.people === 1 ? 'person' : 'people']);
+    cells.push(
+      [fmt(table.files), table.files === 1 ? 'file' : 'files'],
+      [compact(r.stars), r.stars === 1 ? 'star' : 'stars'],
+    );
+    if (r.npm) cells.push([compact(r.npm.weekly), 'npm downloads a week']);
+    else if (r.forks) cells.push([compact(r.forks), r.forks === 1 ? 'fork' : 'forks']);
+    return { age, cells };
+  });
   const parts = $derived.by(() => {
     const list = model.series.map((name, k) => ({ name: `${name}/`, files: row.v[k], cls: slot(model, k) }));
     const other = row.v[model.series.length];
@@ -219,12 +245,12 @@
       {#if replay.repo.npm}· <span title="{replay.repo.npm.name} on npm, the week before this replay was built">{compact(replay.repo.npm.weekly)} npm downloads a week</span>{/if}
     </p>
     <div class="now" aria-live="off">
-      <span class="count" data-testid="count">{fmt(row.files)} {row.files === 1 ? 'file' : 'files'}</span>
+      <span class="count" data-testid="count" data-value={row.files}>{fmt(counted.current)} {row.files === 1 ? 'file' : 'files'}</span>
       <span class="when" data-testid="when">in {monthYear(row.at)}</span>
     </div>
     <p class="caption" data-testid="caption">
       {#if caption}
-        {#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
+        {#key caption}<span class="said" in:fly={enter}>{#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}</span>{/key}
       {:else}&nbsp;{/if}
     </p>
   </div>
@@ -268,6 +294,14 @@
       />
       <span class="time">{clock(progress * duration)} / {clock(duration)}</span>
     </div>
+    {#if progress >= 1 && !example}
+      <div class="ending" in:fade={{ duration: reduceMotion ? 0 : 400 }}>
+        <p>{replay.repo.name} in {ending.age}</p>
+        <dl>
+          {#each ending.cells as [value, label] (label)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}
+        </dl>
+      </div>
+    {/if}
   </div>
 
   {#if !example}
@@ -344,11 +378,11 @@
       <table>
         <caption class="vh">{table.byMonth ? 'Month by month' : 'Year by year'}</caption>
         <thead>
-          <tr><th scope="col">{table.byMonth ? 'Month' : 'Year'}</th><th scope="col">Commits</th><th scope="col">Files</th><th scope="col">New people</th></tr>
+          <tr><th scope="col">{table.byMonth ? 'Month' : 'Year'}</th><th scope="col">Commits</th><th scope="col">Files</th>{#if !replay.repo.sampled}<th scope="col">New people</th>{/if}</tr>
         </thead>
         <tbody>
           {#each table.periods as p (p.label)}
-            <tr><th scope="row">{p.label}</th><td>{fmt(p.commits)}</td><td>{p.files === null ? '' : fmt(p.files)}</td><td>{fmt(p.newPeople)}</td></tr>
+            <tr><th scope="row">{p.label}</th><td>{fmt(p.commits)}</td><td>{p.files === null ? '' : fmt(p.files)}</td>{#if !replay.repo.sampled}<td>{fmt(p.newPeople)}</td>{/if}</tr>
           {/each}
         </tbody>
       </table>
@@ -373,6 +407,7 @@
   .count { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
   .when { color: var(--muted); font-variant-numeric: tabular-nums; }
   .caption { font-size: 22px; line-height: 1.3; font-weight: 500; margin: 10px 0 8px; max-width: 32ch; min-height: 2.6em; text-wrap: balance; }
+  .said { display: inline-block; }
   .caption code { font: 600 0.9em ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
   .chart { margin: 4px 0 0; touch-action: pan-y; cursor: ew-resize; user-select: none; }
   .chart canvas { display: block; width: 100%; }
@@ -380,6 +415,13 @@
   .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .views button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
 
+  .ending { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .ending p { margin: 0 0 10px; font-weight: 600; }
+  .ending dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+  .ending div { display: flex; flex-direction: column; }
+  .ending dd { order: -1; }
+  .ending dd { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .ending dt { color: var(--muted); font-size: 13px; }
   .controls { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; margin-top: 8px; }
   .play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--ink); color: var(--surface); display: grid; place-items: center; cursor: pointer; }
   .time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }

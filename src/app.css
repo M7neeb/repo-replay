@@ -29,6 +29,8 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--surface); }
+html { scrollbar-color: var(--line) transparent; }
+* { scrollbar-width: thin; }
 ::selection { background: var(--s1); color: #fff; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 button, input { font: inherit; color: inherit; }
