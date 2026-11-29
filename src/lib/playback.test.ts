@@ -61,6 +61,14 @@ it('gives a README line with both themes that links back to the replay', () => {
   expect(s).toContain('(prefers-color-scheme: dark)');
 });
 
+it('gives a person a line for their profile README', async () => {
+  const { personSnippet } = await import('./playback');
+  const s = personSnippet('https://repo-replay.pages.dev', 'ana', 'graph');
+  expect(s).toContain('href="https://repo-replay.pages.dev/ana"');
+  expect(s).toContain('srcset="https://repo-replay.pages.dev/api/card/ana.svg?style=graph&amp;theme=dark"');
+  expect(s).toContain('src="https://repo-replay.pages.dev/api/card/ana.svg?style=graph"');
+});
+
 it('gives the graph style its own line, written as valid HTML', () => {
   const s = readmeSnippet('https://repo-replay.pages.dev', 'sveltejs', 'svelte', 'graph');
   expect(s).toContain('srcset="https://repo-replay.pages.dev/api/card/sveltejs/svelte.svg?style=graph&amp;theme=dark"');

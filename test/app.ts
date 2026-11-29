@@ -5,6 +5,7 @@ import { onRequestGet as history } from '../functions/api/history';
 import { onRequestGet as buckets } from '../functions/api/buckets';
 import { onRequestGet as trees } from '../functions/api/trees';
 import { onRequestGet as card } from '../functions/api/card/[owner]/[file]';
+import { onRequestGet as personCard } from '../functions/api/card/[file]';
 import { onRequestGet as og } from '../functions/api/og/[owner]/[file]';
 import { onRequestGet as saved } from '../functions/api/saved/[owner]/[name]';
 import { onRequestGet as page } from '../functions/[owner]/[name]';
@@ -29,7 +30,11 @@ export function apiFor(env: Env, log: string[] = []): Api {
     const p = /^\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     const py = /^\/api\/profile\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     const ps = /^\/api\/profile\/([^/]+)$/.exec(url.pathname);
-    if (py) {
+    const pc = /^\/api\/card\/([^/]+)$/.exec(url.pathname);
+    if (pc) {
+      handler = personCard as Handler;
+      params = { file: decodeURIComponent(pc[1]) };
+    } else if (py) {
       handler = profileYear as Handler;
       params = { login: decodeURIComponent(py[1]), year: py[2] };
     } else if (url.pathname === '/api/profile' && request.method === 'POST') handler = profileStore as Handler;

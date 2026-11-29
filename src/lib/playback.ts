@@ -65,6 +65,18 @@ export function readmeSnippet(origin: string, owner: string, name: string, style
   return `<a href="${origin}/${owner}/${name}"><picture><source media="(prefers-color-scheme: dark)" srcset="${url(true)}"><img alt="How ${owner}/${name} grew" src="${url(false)}"></picture></a>`;
 }
 
+/** A person's card, in either style and theme. */
+export function personCardUrl(origin: string, login: string, style: 'ticker' | 'graph', dark: boolean): string {
+  const q = [style === 'graph' && 'style=graph', dark && 'theme=dark'].filter(Boolean).join('&');
+  return `${origin}/api/card/${login}.svg${q ? `?${q}` : ''}`;
+}
+
+/** The line for a profile README (the repo named after the person), linking back to their replay. */
+export function personSnippet(origin: string, login: string, style: 'ticker' | 'graph' = 'ticker'): string {
+  const url = (dark: boolean) => personCardUrl(origin, login, style, dark).replace(/&/g, '&amp;');
+  return `<a href="${origin}/${login}"><picture><source media="(prefers-color-scheme: dark)" srcset="${url(true)}"><img alt="${login} on GitHub, year by year" src="${url(false)}"></picture></a>`;
+}
+
 /** The caption at time t: a recent milestone, else what stands out in the counts. The player and the video share it. */
 export function captionAt(model: ChartModel, t: number): string {
   const recent = momentAt(model.moments, t, model.t1 - model.t0);

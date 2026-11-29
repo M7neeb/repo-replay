@@ -67,6 +67,8 @@ Everything else reads saved replays and never calls GitHub:
   renderer took about 50 ms of CPU, so `server/raster.ts` draws the chart's shapes directly, sets
   text from pre-rendered Noto Sans glyphs (`server/glyphs.ts`, made by `scripts/glyphs.mjs`) and
   writes the PNG with a run-length encoder. Each picture is drawn once and then cached.
+- `GET /api/card/:name.svg` (`?theme=dark`, `?style=graph`): a person's card for their profile README,
+  from their saved profile.
 - `GET /api/saved/:owner/:name`: the replay on the home page.
 - `/:owner/:name`: the app's page with that repo's title and preview picture filled in.
 

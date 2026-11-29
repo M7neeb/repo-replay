@@ -69,12 +69,27 @@ export interface ChartRow {
 export interface ChartModel {
   owner: string;
   name: string;
+  /** a person's replay: commits stacked by repo, rather than a repo's files stacked by folder */
+  person?: boolean;
   t0: number;
   t1: number;
   series: string[];
   rows: ChartRow[];
   maxFiles: number;
   moments: Moment[];
+}
+
+/** The words the cards use for what they count. */
+export function wording(model: Pick<ChartModel, 'owner' | 'name' | 'person'>) {
+  return model.person
+    ? { part: (s: string) => s, unit: 'commits', when: 'by', over: 'Commits over time', graph: 'Their repos', title: model.name, prefix: '' }
+    : { part: (s: string) => `${s}/`, unit: 'files', when: 'in', over: 'Files over time', graph: 'Its folders', title: `${model.owner}/${model.name}`, prefix: `${model.owner}/` };
+}
+
+/** The name at the top of a card: the owner muted, the repo (or the person) bold. */
+export function cardTitle(model: Pick<ChartModel, 'owner' | 'name' | 'person'>): string {
+  const w = wording(model);
+  return `<text x="28" y="48" font-size="28" font-weight="600" class="i">${esc(w.prefix)}<tspan font-weight="700">${esc(model.name)}</tspan></text>`;
 }
 
 export function chartModel(replay: Replay, moments: Moment[] = replay.moments): ChartModel {
@@ -272,7 +287,7 @@ export function layout(model: ChartModel, opts: { width: number; top: number; he
   let ends: Layout['ends'] = [];
   let cum = 0;
   last.v.forEach((v, k) => {
-    if (v > 0 && v / last.files >= 0.015) ends.push({ key: k, y: Y(cum + v / 2), value: v, label: k === model.series.length ? 'other' : `${model.series[k]}/` });
+    if (v > 0 && v / last.files >= 0.015) ends.push({ key: k, y: Y(cum + v / 2), value: v, label: k === model.series.length ? 'other' : wording(model).part(model.series[k]) });
     cum += v;
   });
   // names are 40 apart; when more folders than fit end up close together, the smallest lose their names
@@ -411,10 +426,11 @@ export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number
   // milestones go above the cover, so it never hides a dot sitting right at the playhead
   body += drawn.flags;
 
-  let head = `<text x="28" y="48" font-size="28" font-weight="600" class="i">${esc(model.owner)}/<tspan font-weight="700">${esc(model.name)}</tspan></text>`;
-  head += `<text x="28" y="76" font-size="17" class="m">Files over time, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
+  const words = wording(model);
+  let head = cardTitle(model);
+  head += `<text x="28" y="76" font-size="17" class="m">${words.over}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
   for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
-    head += `<g${show(a, b)}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">files in ${monthYear(r.at)}</text></g>`;
+    head += `<g${show(a, b)}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
   }
 
   let ends = '';
@@ -426,7 +442,7 @@ export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number
   let lx = 28;
   for (let k = 0; k <= model.series.length; k++) {
     if (model.rows.every((r) => r.v[k] === 0)) continue;
-    const label = k === model.series.length ? 'other' : `${model.series[k]}/`;
+    const label = k === model.series.length ? 'other' : words.part(model.series[k]);
     const w = 18 + label.length * 8 + 18;
     if (lx + w > CARD_W - 130) break;
     legend += `<rect x="${lx}" y="${CARD_H - 41}" width="12" height="12" rx="3" fill="${col(model, k)}"/><text x="${lx + 18}" y="${CARD_H - 30}" font-size="15" class="m">${esc(label)}</text>`;
@@ -435,18 +451,21 @@ export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number
   legend += `<text x="${CARD_W - 28}" y="${CARD_H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
 
   css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}.cv{transform:translateX(${coverW}px)}${passing.map((c) => `.${c}`).join(',')}{opacity:0}}`;
-  const label = `${model.owner}/${model.name}: files in the project from ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
+  const label = model.person
+    ? `${model.name}: commits on GitHub from ${monthYear(model.t0)} to ${monthYear(model.t1)}`
+    : `${model.owner}/${model.name}: files in the project from ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style><rect width="${CARD_W}" height="${CARD_H}" fill="${th.surface}"/>${body}${head}${ends}${legend}</svg>`;
 }
 
 /** The card for a repo nobody has replayed yet: same frame, one line saying how to make it. */
-export function placeholderSvg(owner: string, name: string, theme: ThemeName, site: string): string {
+export function placeholderSvg(owner: string, name: string, theme: ThemeName, site: string, person = false): string {
   const th = THEMES[theme];
-  const label = `${owner}/${name} on repo-replay`;
+  const who = person ? name : `${owner}/${name}`;
+  const label = `${who} on repo-replay`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${baseCss(theme)}</style><rect width="${CARD_W}" height="${CARD_H}" fill="${th.surface}"/>`
-    + `<text x="28" y="48" font-size="28" font-weight="600" class="i">${esc(owner)}/<tspan font-weight="700">${esc(name)}</tspan></text>`
+    + cardTitle({ owner, name, person })
     + `<line x1="66" x2="${CARD_W - 28}" y1="368.5" y2="368.5" stroke="${th.faint}"/>`
-    + `<text x="${CARD_W / 2}" y="230" font-size="20" text-anchor="middle" class="i">No replay of this project yet.</text>`
-    + `<text x="${CARD_W / 2}" y="262" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(owner)}/${esc(name)} once to make it.</text>`
+    + `<text x="${CARD_W / 2}" y="230" font-size="20" text-anchor="middle" class="i">${person ? 'No replay of this profile yet.' : 'No replay of this project yet.'}</text>`
+    + `<text x="${CARD_W / 2}" y="262" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(who)} once to make it.</text>`
     + `<text x="${CARD_W - 28}" y="${CARD_H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text></svg>`;
 }

@@ -251,4 +251,9 @@ test('a profile link replays what the person did, year by year', async ({ page }
   }
   await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // and a line for their profile README, in the style they pick
+  const line = page.locator('.snippet');
+  await expect(line).toContainText('/api/card/ana.svg?theme=dark');
+  await page.getByText('your repos').click();
+  await expect(line).toContainText('/api/card/ana.svg?style=graph&amp;theme=dark');
 });

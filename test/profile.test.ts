@@ -102,3 +102,30 @@ it('shows a repo that copies another’s commits week for week only once', async
   expect(profile.weeks.reduce((a, b) => a + b, 0)).toBe(124);
   expect(profile.totals.commits).toBe(184);
 });
+
+it('draws a person’s README card in both styles from their saved profile', async () => {
+  const { xmlProblems } = await import('./xml');
+  await loadProfile('ana', { api: apiFor(env) });
+  for (const q of ['', '?theme=dark', '?style=graph', '?style=graph&theme=dark']) {
+    const res = await apiFor(env)(`/api/card/ana.svg${q}`);
+    const text = await res.text();
+    expect(res.headers.get('content-type'), q).toContain('image/svg+xml');
+    expect(xmlProblems(text), q).toEqual([]);
+    expect(text, q).toContain('<tspan font-weight="700">ana</tspan>');
+    expect(text, q).toContain('commits by');
+    expect(text, q).not.toContain('files in');
+    expect(text, q).not.toContain('secret-plans');
+    // repos are named as repos, not as folders
+    expect(text, q).not.toContain('big/');
+    expect(text, q).toContain('>big<');
+    // a few years of weekly rows are thinned out for the card
+    expect((text.match(/commits by /g) ?? []).length, q).toBeLessThanOrEqual(62);
+  }
+});
+
+it('shows how to make the card for a person nobody has replayed yet', async () => {
+  const text = await (await apiFor(env)('/api/card/nobody-yet.svg')).text();
+  expect(text).toContain('No replay of this profile yet');
+  expect(text).toContain('/nobody-yet once to make it');
+  expect((await apiFor(env)('/api/card/-bad.svg')).status).toBe(404);
+});

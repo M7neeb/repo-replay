@@ -1,4 +1,4 @@
-import { countTicks, fmt, keyPct as pct, monthYear, THEMES, type ChartModel, type LightSnapshot, type ThemeName } from './chart';
+import { cardTitle, countTicks, fmt, keyPct as pct, monthYear, THEMES, wording, type ChartModel, type LightSnapshot, type ThemeName } from './chart';
 
 // The README card in its graph style: the repo in the middle, each top-level folder a dot joined to it,
 // and the folders inside the biggest ones around them, like a note graph. Dots grow with their folder's
@@ -32,6 +32,7 @@ export function innerFolders(paths: string[], entries: [number | string, number,
 
 export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inner: [string, number][], opts: { theme: ThemeName }): string {
   const th = THEMES[opts.theme];
+  const words = wording(model);
   const span = Math.max(model.t1 - model.t0, 1);
   const frac = (t: number) => ((t - model.t0) / span) * (DRAW / LOOP);
   const colour = (top: string) => {
@@ -134,26 +135,26 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
       const kx = p.x + Math.cos(a) * d * 1.5, ky = p.y + Math.sin(a) * d;
       const kidShow = f.last > 0 ? appear(f.first + (model.t1 - f.first) * 0.15) : present(f.series, f.first);
       edges += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${kx.toFixed(1)}" y2="${ky.toFixed(1)}" stroke="${th.faint}" class="${kidShow}"/>`;
-      dots += `<circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="${(radius(files) * 0.8).toFixed(1)}" fill="${colour(f.name)}" class="${kidShow}"><title>${esc(path)}/: ${fmt(files)} files</title></circle>`;
+      dots += `<circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="${(radius(files) * 0.8).toFixed(1)}" fill="${colour(f.name)}" class="${kidShow}"><title>${esc(words.part(path))}: ${fmt(files)} ${words.unit}</title></circle>`;
     });
-    dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${radius(f.max).toFixed(1)}" fill="${colour(f.name)}" class="g ${grow(f.series, f.max, f.first)}"><title>${esc(f.name)}/: ${fmt(f.last)} files</title></circle>`;
+    dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${radius(f.max).toFixed(1)}" fill="${colour(f.name)}" class="g ${grow(f.series, f.max, f.first)}"><title>${esc(words.part(f.name))}: ${fmt(f.last)} ${words.unit}</title></circle>`;
   }
   // names for the biggest folders, under their dots, skipping any that would sit on another
   const taken: number[][] = [];
   for (const f of [...list].sort((a, b) => b.last - a.last).slice(0, 10)) {
     if (f.last <= 0) continue;
     const p = at.get(f.name)!;
-    const w = (f.name.length + 1) * 8.2, y = p.y + radius(f.max) + 17;
+    const w = words.part(f.name).length * 8.2, y = p.y + radius(f.max) + 17;
     const box = [p.x - w / 2, y - 13, p.x + w / 2, y + 4];
     if (taken.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
     taken.push(box);
-    labels += `<text x="${p.x.toFixed(1)}" y="${(p.y + radius(f.max) + 17).toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" class="i h ${appear(f.first)}">${esc(f.name)}/</text>`;
+    labels += `<text x="${p.x.toFixed(1)}" y="${(p.y + radius(f.max) + 17).toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" class="i h ${appear(f.first)}">${esc(words.part(f.name))}</text>`;
   }
   const root = `<circle cx="${cx}" cy="${cy}" r="8" fill="${th.ink}"/><text x="${cx}" y="${cy + 26}" font-size="15" font-weight="700" text-anchor="middle" class="i h">${esc(model.name)}</text>`;
 
   // the count and date in the corner, changing with each snapshot, as on the chart card
-  let head = `<text x="28" y="48" font-size="28" font-weight="600" class="i">${esc(model.owner)}/<tspan font-weight="700">${esc(model.name)}</tspan></text>`;
-  head += `<text x="28" y="76" font-size="17" class="m">Its folders, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
+  let head = cardTitle(model);
+  head += `<text x="28" y="76" font-size="17" class="m">${words.graph}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
   for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
     const name = `t${n++}`;
     if (b !== undefined) {
@@ -161,13 +162,13 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
       css += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)}{opacity:1}${pct(b - 0.0001)}{opacity:1}${pct(b)},100%{opacity:0}}`;
     } else css += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)},100%{opacity:1}}`;
     css += `.${name}{animation:${name} ${LOOP}s linear infinite}`;
-    head += `<g class="${name}"><text x="${W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${W - 28}" y="76" font-size="17" class="m" text-anchor="end">files in ${monthYear(r.at)}</text></g>`;
+    head += `<g class="${name}"><text x="${W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
   }
 
   let legend = '';
   let lx = 28;
   for (let k = 0; k < model.series.length; k++) {
-    const label = `${model.series[k]}/`;
+    const label = words.part(model.series[k]);
     const w = 18 + label.length * 8 + 18;
     if (lx + w > W - 130) break;
     legend += `<circle cx="${lx + 6}" cy="${H - 35}" r="6" fill="${th.series[k]}"/><text x="${lx + 18}" y="${H - 30}" font-size="15" class="m">${esc(label)}</text>`;
@@ -177,6 +178,8 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
 
   // with motion turned off: the finished graph and the latest count
   css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}${still}${passing.length ? `${passing.map((c) => `.${c}`).join(',')}{opacity:0}` : ''}}`;
-  const label = `${model.owner}/${model.name}: its folders as a graph, ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
+  const label = model.person
+    ? `${model.name}: their repos as a graph, ${monthYear(model.t0)} to ${monthYear(model.t1)}`
+    : `${model.owner}/${model.name}: its folders as a graph, ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style><rect width="${W}" height="${H}" fill="${th.surface}"/><g stroke-width="1">${edges}</g>${dots}${root}${labels}${head}${legend}</svg>`;
 }

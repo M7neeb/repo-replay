@@ -131,15 +131,22 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
     .sort((a, b) => b.commits - a.commits || (a.repo < b.repo ? -1 : 1));
   // a handful of commits can match by chance; a real copy repeats a long history week for week
   const copies: Profile['copies'] = [];
-  const histories = new Map<string, string>();
+  // the commit count and first week rule most repos out cheaply; only repos that share both are compared week by week
+  const shapes = new Map<string, number[]>();
   const committed = all.filter((r) => {
     if (r.commits < COPY_MIN) return true;
-    const key = byRepo[r.k].join(',');
-    const of = histories.get(key);
-    if (of === undefined) {
-      histories.set(key, r.repo);
+    const shape = `${r.commits}:${r.first}`;
+    const same = shapes.get(shape);
+    if (!same) {
+      shapes.set(shape, [r.k]);
       return true;
     }
+    const twin = same.find((k) => byRepo[k].every((n, w) => n === byRepo[r.k][w]));
+    if (twin === undefined) {
+      same.push(r.k);
+      return true;
+    }
+    const of = [...repoIndex].find(([, k]) => k === twin)![0];
     copies.push({ repo: r.repo, of, commits: r.commits });
     byRepo[r.k].forEach((n, w) => (weeks[w] -= n));
     return false;

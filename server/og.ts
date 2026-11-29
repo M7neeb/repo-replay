@@ -1,4 +1,4 @@
-import { fmt, layout, monthYear, THEMES, type ChartModel } from '../shared/chart';
+import { fmt, layout, monthYear, THEMES, wording, type ChartModel } from '../shared/chart';
 import type { RepoInfo } from '../shared/replay';
 import { loadGlyphs, Raster, rgb, type RGB } from './raster';
 
@@ -100,10 +100,11 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
     if (text) r.text(text, start + yearW, f.ly * S, 'r24', C.muted);
   }
 
-  const ownerW = r.text(`${model.owner}/`, 28 * S, 48 * S, 'b42', C.muted);
+  const ownerW = r.text(wording(model).prefix, 28 * S, 48 * S, 'b42', C.muted);
   r.text(model.name, 28 * S + ownerW, 48 * S, 'b42', C.ink);
   const last = model.rows[model.rows.length - 1];
-  const countW = Math.max(r.measure(fmt(last.files), 'b42'), r.measure(`files in ${monthYear(last.at)}`, 'r26'));
+  const words = wording(model);
+  const countW = Math.max(r.measure(fmt(last.files), 'b42'), r.measure(`${words.unit} ${words.when} ${monthYear(last.at)}`, 'r26'));
   const room = OG_W - 28 * S * 2 - countW - 40;
   const GAP = 30;
   const width = (parts: string[]) => parts.reduce((w, p) => w + r.measure(p, 'r26'), 0) + GAP * (parts.length - 1);
@@ -116,7 +117,7 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
     sx += r.text(p, sx, 78 * S, 'r26', C.muted);
   });
   r.text(fmt(last.files), (W - 28) * S, 48 * S, 'b42', C.ink, 'end');
-  r.text(`${last.files === 1 ? 'file' : 'files'} in ${monthYear(last.at)}`, (W - 28) * S, 78 * S, 'r26', C.muted, 'end');
+  r.text(`${last.files === 1 ? words.unit.slice(0, -1) : words.unit} ${words.when} ${monthYear(last.at)}`, (W - 28) * S, 78 * S, 'r26', C.muted, 'end');
 
   for (const e of L.ends) {
     r.text(e.label, (L.plot.x + L.plot.w + 12) * S, (e.y + 5) * S, 'r24', C.ink);
@@ -126,7 +127,7 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
   let lx = 28 * S;
   for (let k = 0; k <= model.series.length; k++) {
     if (model.rows.every((row) => row.v[k] === 0)) continue;
-    const label = k === model.series.length ? 'other' : `${model.series[k]}/`;
+    const label = k === model.series.length ? 'other' : words.part(model.series[k]);
     const w = 18 * S + r.measure(label, 'r22') + 18 * S;
     if (lx + w > OG_W - 260) break;
     r.roundRect(lx, (H - 41) * S, 12 * S, 12 * S, 3 * S, col(k));
