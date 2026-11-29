@@ -1,0 +1,115 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { clock } from './playback';
+
+  // The "Save video" button and what follows it: progress with a cancel, then save or share, or why it failed.
+
+  let {
+    make,
+    fileName,
+    shareTitle,
+    seconds,
+  }: {
+    /** makes the MP4, reporting progress, until the signal stops it */
+    make: (signal: AbortSignal, onProgress: (done: number, total: number) => void) => Promise<Blob>;
+    fileName: string;
+    shareTitle: string;
+    /** how long the video lasts */
+    seconds: number;
+  } = $props();
+
+  type VideoState =
+    | { kind: 'idle' }
+    | { kind: 'making'; share: number }
+    | { kind: 'ready'; file: File; url: string }
+    | { kind: 'failed'; message: string };
+  let video = $state<VideoState>({ kind: 'idle' });
+  let stopper: AbortController | null = null;
+
+  async function start() {
+    stopper?.abort();
+    const stop = new AbortController();
+    stopper = stop;
+    video = { kind: 'making', share: 0 };
+    try {
+      const blob = await make(stop.signal, (done, total) => {
+        if (stopper === stop) video = { kind: 'making', share: done / total };
+      });
+      if (stopper !== stop) return;
+      const file = new File([blob], fileName, { type: 'video/mp4' });
+      video = { kind: 'ready', file, url: URL.createObjectURL(file) };
+    } catch (err) {
+      if (stopper !== stop || (err as Error).name === 'AbortError') return;
+      const unsupported = (err as Error).name === 'VideoUnsupported';
+      video = {
+        kind: 'failed',
+        message: unsupported
+          ? 'This browser can’t make videos. Safari on an iPhone, or Chrome or Edge on a computer, can.'
+          : 'The video couldn’t be made. Try again.',
+      };
+    }
+  }
+
+  function reset() {
+    stopper?.abort();
+    stopper = null;
+    if (video.kind === 'ready') URL.revokeObjectURL(video.url);
+    video = { kind: 'idle' };
+  }
+
+  const canShareFile = (file: File) => typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+
+  async function share(file: File) {
+    try {
+      await navigator.share({ files: [file], title: shareTitle });
+    } catch {
+      // closing the share sheet is not a problem
+    }
+  }
+
+  const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+  onDestroy(() => {
+    stopper?.abort();
+    if (video.kind === 'ready') URL.revokeObjectURL(video.url);
+  });
+</script>
+
+<div class="video" aria-live="polite">
+  {#if video.kind === 'idle'}
+    <button class="btn primary" onclick={start}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11"/></svg>
+      Save video
+    </button>
+  {:else if video.kind === 'making'}
+    <div class="making">
+      <span>Making the video… {Math.round(video.share * 100)}%</span>
+      <button class="btn small" onclick={reset}>Cancel</button>
+    </div>
+    <div class="meter" aria-hidden="true"><i style="width: {video.share * 100}%"></i></div>
+  {:else if video.kind === 'ready'}
+    {#if canShareFile(video.file)}
+      <button class="btn primary" onclick={() => video.kind === 'ready' && share(video.file)}>Save or share the video</button>
+    {:else}
+      <a class="btn primary" href={video.url} download={fileName}>Download the video</a>
+    {/if}
+    <p class="vnote">MP4, {megabytes(video.file.size)}, {clock(seconds)} long. <button class="link" onclick={reset}>Start over</button></p>
+  {:else}
+    <p class="vfail">{video.message}</p>
+    <button class="btn" onclick={start}>Try again</button>
+  {/if}
+</div>
+
+<style>
+  .video { display: grid; gap: 8px; }
+  .btn { height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.small { height: 34px; padding: 0 14px; font-size: 14px; }
+  .btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); text-decoration: none; }
+  .making { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-variant-numeric: tabular-nums; }
+  .meter { height: 6px; border-radius: 3px; background: var(--hair); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
+  .vnote, .vfail { margin: 0; font-size: 14px; color: var(--muted); }
+  .vfail { color: var(--error); }
+  .link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; }
+</style>

@@ -259,6 +259,33 @@ test('a profile link replays what the person did, year by year', async ({ page }
   await expect(line).toContainText('/api/card/ana.svg?style=graph&amp;theme=dark');
 });
 
+test('save video makes an MP4 of a person’s replay too', async ({ page }) => {
+  test.setTimeout(180_000);
+  const weeks = (n: number, every: number) => Array.from({ length: 52 }, (_, i) => (i % every === 0 ? n : 0));
+  await watchBlocked(page);
+  await serveProfile(page, 'ana', [
+    { year: 2025, repos: [['ana/notes', weeks(1, 4)], ['acme/widget', weeks(5, 3)]] },
+    { year: 2026, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
+  ]);
+  await page.goto('/ana');
+  await page.getByRole('button', { name: 'Save video' }).click();
+  await expect(page.getByText(/Making the video… \d+%/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download the video' }).or(page.getByRole('button', { name: 'Save or share the video' }))).toBeVisible({ timeout: 170_000 });
+  const head = await page.evaluate(async () => {
+    const a = document.querySelector<HTMLAnchorElement>('.video a[download]');
+    if (!a) return null;
+    const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
+    return { size: bytes.length, box: String.fromCharCode(...bytes.subarray(4, 8)), name: a.download };
+  });
+  expect(await blocked(page)).toEqual([]);
+  if (head) {
+    expect(head.box).toBe('ftyp');
+    expect(head.name).toBe('ana-replay.mp4');
+  }
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(page.getByRole('button', { name: 'Save video' })).toBeVisible();
+});
+
 test('the card maker changes the card and the README line together', async ({ page }) => {
   await serveSaved(page);
   await page.goto('/sveltejs/svelte');

@@ -29,7 +29,8 @@ arriving or taking over, the busiest stretch, a big cleanup.
 **Profiles.** `/:name` (the same address as on GitHub) replays a person's public work: their commits
 stacked by repo in the live ticker, and in the graph the person in the middle with their repos and
 organisations around them. The numbers are GitHub's own, the ones behind the green squares, so private
-work only shows as a count when the person has chosen to share it.
+work only shows as a count when the person has chosen to share it. A profile link shows the person's
+own chart when shared, and it can be saved as a video and put on their profile like a repo's.
 
 It works with public repos only. There's no sign-in, no cookies and no tracking. The only thing
 kept is the public repo data a replay is drawn from.
@@ -83,6 +84,8 @@ Everything else reads saved replays and never calls GitHub:
   writes the PNG with a run-length encoder. Each picture is drawn once and then cached.
 - `GET /api/card/:name.svg` (the same options): a person's card for their profile README,
   from their saved profile.
+- `GET /api/og/:name.png`: a person's picture for link previews, drawn like a repo's.
+- `/:name`: the app's page with that person's title and preview picture filled in.
 - `GET /api/saved/:owner/:name`: the replay on the home page.
 - `/:owner/:name`: the app's page with that repo's title and preview picture filled in.
 

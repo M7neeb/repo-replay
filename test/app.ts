@@ -9,6 +9,8 @@ import { onRequestGet as personCard } from '../functions/api/card/[file]';
 import { onRequestGet as og } from '../functions/api/og/[owner]/[file]';
 import { onRequestGet as saved } from '../functions/api/saved/[owner]/[name]';
 import { onRequestGet as page } from '../functions/[owner]/[name]';
+import { onRequestGet as personPage } from '../functions/[login]';
+import { onRequestGet as personOg } from '../functions/api/og/[file]';
 import { onRequestGet as profileStart } from '../functions/api/profile/[login]';
 import { onRequestGet as profileYear } from '../functions/api/profile/[login]/[year]';
 import { onRequestPost as profileStore } from '../functions/api/profile/index';
@@ -31,7 +33,12 @@ export function apiFor(env: Env, log: string[] = []): Api {
     const py = /^\/api\/profile\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     const ps = /^\/api\/profile\/([^/]+)$/.exec(url.pathname);
     const pc = /^\/api\/card\/([^/]+)$/.exec(url.pathname);
-    if (pc) {
+    const po = /^\/api\/og\/([^/]+)$/.exec(url.pathname);
+    const pp = /^\/([^/]+)$/.exec(url.pathname);
+    if (po) {
+      handler = personOg as Handler;
+      params = { file: decodeURIComponent(po[1]) };
+    } else if (pc) {
       handler = personCard as Handler;
       params = { file: decodeURIComponent(pc[1]) };
     } else if (py) {
@@ -54,7 +61,10 @@ export function apiFor(env: Env, log: string[] = []): Api {
     else if (url.pathname === '/api/history') handler = history as Handler;
     else if (url.pathname === '/api/buckets') handler = buckets as Handler;
     else if (url.pathname === '/api/trees') handler = trees as Handler;
-    else if (p) {
+    else if (pp && request.method === 'GET') {
+      handler = personPage as Handler;
+      params = { login: decodeURIComponent(pp[1]) };
+    } else if (p) {
       handler = page as Handler;
       params = { owner: decodeURIComponent(p[1]), name: decodeURIComponent(p[2]) };
     }

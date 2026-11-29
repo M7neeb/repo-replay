@@ -108,6 +108,12 @@ export function profileChart(p: Profile, everyWeeks = 1): ProfileChart {
   return { model, names, ats, perRow, t0, firstWeek };
 }
 
+// a card animates through at most this many points in time, so years of weekly rows stay small
+const CARD_ROWS = 60;
+
+/** The chart thinned out for a README card or share picture. */
+export const cardChart = (p: Profile): ProfileChart => profileChart(p, Math.max(1, Math.ceil(p.weeks.length / CARD_ROWS)));
+
 /** For the graph card: every repo's commits so far at each row, under its short name. */
 export function profileSnapshots(c: ProfileChart): LightSnapshot[] {
   return c.ats.map((at, i) => ({ at, files: c.model.rows[i + 1].files, truncated: false, counts: new Map(c.perRow[i].map((n, k) => [c.names[k], n] as [string, number]).filter(([, n]) => n > 0)) }));

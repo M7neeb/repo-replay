@@ -1,6 +1,7 @@
 import { fmt, monthYear } from '../shared/chart';
 import { decodeHeader, type Signed, type TreeHeader } from '../shared/pieces';
 import type { RepoInfo } from '../shared/replay';
+import type { Profile } from '../shared/profile';
 
 // What a chat app or social site shows for a replay link: the page's title, description and picture,
 // written into the page's <head> on the server because link previews don't run the page's script.
@@ -67,4 +68,30 @@ export function withMeta(html: string, m: ShareMeta): string {
     set('og:image:alt', m.imageAlt),
   ];
   return steps.reduce((doc, step) => step(doc), html);
+}
+
+/** A person's replay link: their name, what they did and their own picture. */
+export function profileMeta(p: Pick<Profile, 'login' | 'name' | 'totals' | 'committed' | 'years' | 'createdAt'>, t0: number, origin: string): ShareMeta {
+  const who = p.name && p.name !== p.login ? `${p.name} (${p.login})` : p.login;
+  const commits = `${fmt(p.totals.commits)} ${p.totals.commits === 1 ? 'commit' : 'commits'}`;
+  const repos = `${fmt(p.committed.length)} ${p.committed.length === 1 ? 'repo' : 'repos'}`;
+  const v = p.years.at(-1)?.readAt ?? 0;
+  return {
+    title: `${p.login} · repo-replay`,
+    ogTitle: `${who} on GitHub, year by year`,
+    description: `${commits} to ${repos} since ${monthYear(t0)}. A short replay of their public work, with the big moments marked.`,
+    image: `${origin}/api/og/${encodeURIComponent(p.login)}.png?v=${v}`,
+    imageAlt: `Commits by ${p.login} from ${monthYear(t0)} on, by repo`,
+  };
+}
+
+/** For a person with no saved replay yet: the site's own picture. */
+export function unbuiltProfileMeta(login: string, origin: string): ShareMeta {
+  return {
+    title: `${login} · repo-replay`,
+    ogTitle: `${login} on GitHub, year by year`,
+    description: `A short replay of everything ${login} did in public on GitHub, from the first commit to today.`,
+    image: `${origin}/preview.png`,
+    imageAlt: 'repo-replay: see how any GitHub project grew',
+  };
 }

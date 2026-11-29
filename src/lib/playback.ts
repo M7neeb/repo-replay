@@ -91,3 +91,13 @@ export function captionAt(model: ChartModel, t: number): string {
   const recent = momentAt(model.moments, t, model.t1 - model.t0);
   return recent?.caption ?? standingCaption(model, rowAt(model, t), momentAt(model.moments, t));
 }
+
+/** A person's caption at time t: a recent milestone, else the repo with the most commits so far. */
+export function personCaptionAt(model: ChartModel, t: number): string {
+  const recent = momentAt(model.moments, t, model.t1 - model.t0);
+  if (recent) return recent.caption;
+  const row = rowAt(model, t);
+  let best = -1;
+  row.v.forEach((v, k) => { if (k < model.series.length && v > 0 && (best < 0 || v > row.v[best])) best = k; });
+  return best < 0 ? '' : `Most commits so far: \`${model.series[best]}\``;
+}

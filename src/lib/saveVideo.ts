@@ -35,7 +35,7 @@ export async function canSaveVideo(): Promise<boolean> {
 export async function makeVideo(
   model: ChartModel,
   commits: number,
-  opts: { theme: ThemeName; data: StageData; view: View; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+  opts: { theme: ThemeName; data: StageData; view: View; about?: string; caption?: (t: number) => string; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
 ): Promise<Blob> {
   if (!(await canSaveVideo())) throw new VideoUnsupported();
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output } = await import('mediabunny');
@@ -54,7 +54,7 @@ export async function makeVideo(
   const duration = durationFor(model.t1 - model.t0, commits);
   const stage = new Stage(opts.data);
   stage.view = opts.view;
-  const frame = { model, stage, commits, theme: opts.theme, duration };
+  const frame = { model, stage, commits, theme: opts.theme, duration, about: opts.about, caption: opts.caption };
   const total = frameCount(duration);
   try {
     for (let i = 0; i < total; i++) {

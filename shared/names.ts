@@ -12,3 +12,6 @@ export function isRepoName(name: string): boolean {
 export function isSha(sha: string): boolean {
   return /^[0-9a-f]{40}$/.test(sha);
 }
+
+/** The site's own top-level paths, which can't be people. */
+export const SITE_PATHS = new Set(['api', 'assets']);

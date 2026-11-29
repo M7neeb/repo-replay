@@ -5,8 +5,9 @@
   import { fly } from 'svelte/transition';
   import type { Profile } from '../../shared/profile';
   import { fmt, monthYear, rowAt } from '../../shared/chart';
-  import { captionParts, clock, compact, durationFor, momentAt, personCardUrl, timeAt } from './playback';
+  import { captionParts, clock, compact, durationFor, personCaptionAt, personCardUrl, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
+  import SaveVideo from './SaveVideo.svelte';
   import { profileView } from './profileStage';
   import { Stage, type View } from './stage';
 
@@ -42,13 +43,7 @@
     counted.target = row.files;
   });
   const enter = { y: reduceMotion ? 0 : 10, duration: reduceMotion ? 0 : 280, easing: cubicOut };
-  const caption = $derived.by(() => {
-    const recent = momentAt(model.moments, t, model.t1 - model.t0);
-    if (recent) return recent.caption;
-    let best = -1;
-    row.v.forEach((v, k) => { if (k < model.series.length && v > 0 && (best < 0 || v > row.v[best])) best = k; });
-    return best < 0 ? '' : `Most commits so far: \`${model.series[best]}\``;
-  });
+  const caption = $derived(personCaptionAt(model, t));
   // the repos with the most commits up to now, for the list beside the replay: whole weeks only, the
   // same ones the count above has reached
   const leaders = $derived.by(() => {
@@ -132,6 +127,20 @@
   }
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
+  async function makeTheVideo(signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+    const { makeVideo } = await import('./saveVideo');
+    const repos = `${fmt(profile.committed.length)} ${profile.committed.length === 1 ? 'repo' : 'repos'}`;
+    return makeVideo(model, profile.totals.commits, {
+      theme: dark ? 'dark' : 'light',
+      data: pv.data,
+      view,
+      about: repos,
+      caption: (at) => personCaptionAt(model, at),
+      signal,
+      onProgress,
+    });
+  }
+
   let copied = $state(false);
   async function copyLink() {
     try {
@@ -207,6 +216,7 @@
     </dl>
 
     <div class="actions">
+      <SaveVideo make={makeTheVideo} fileName="{profile.login}-replay.mp4" shareTitle="{profile.login} on GitHub, year by year" seconds={duration + 4} />
       <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
         {copied ? 'Link copied' : 'Copy link'}

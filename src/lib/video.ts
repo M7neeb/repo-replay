@@ -1,4 +1,4 @@
-import { fmt, monthYear, rowAt, THEMES, type ChartModel, type ThemeName } from '../../shared/chart';
+import { fmt, monthYear, rowAt, THEMES, wording, type ChartModel, type ThemeName } from '../../shared/chart';
 import type { Stage } from './stage';
 import { captionAt, captionParts } from './playback';
 
@@ -21,6 +21,10 @@ export interface Frame {
   theme: ThemeName;
   /** seconds the replay itself lasts, for the milestone pulse */
   duration: number;
+  /** what follows the dates under the name ("1,234 commits"); the repo's commits when left out */
+  about?: string;
+  /** the caption at a time; a repo's milestones and folders when left out */
+  caption?: (t: number) => string;
 }
 
 /** The text in at most `size` px, smaller if it would not fit `width`. */
@@ -62,30 +66,32 @@ export function drawFrame(ctx: Ctx, f: Frame, progress: number, now: number) {
   ctx.fillStyle = th.muted;
   ctx.fillText('repo-replay', PAD + 44, 72);
 
-  // repo, span, count
-  const title = `${model.owner}/${model.name}`;
-  const size = fitFont(ctx, title, 700, 56, W - PAD * 2);
+  // name, span, count
+  const words = wording(model);
+  const size = fitFont(ctx, words.title, 700, 56, W - PAD * 2);
   ctx.font = `600 ${size}px ${FONT}`;
   ctx.fillStyle = th.muted;
-  ctx.fillText(`${model.owner}/`, PAD, 150);
-  const ownerW = ctx.measureText(`${model.owner}/`).width;
+  ctx.fillText(words.prefix, PAD, 150);
+  const ownerW = words.prefix ? ctx.measureText(words.prefix).width : 0;
   ctx.font = `700 ${size}px ${FONT}`;
   ctx.fillStyle = th.ink;
   ctx.fillText(model.name, PAD + ownerW, 150);
   ctx.font = `400 30px ${FONT}`;
   ctx.fillStyle = th.muted;
-  ctx.fillText(`${monthYear(model.t0)} to ${monthYear(model.t1)} · ${fmt(f.commits)} ${f.commits === 1 ? 'commit' : 'commits'}`, PAD, 198);
+  const about = f.about ?? `${fmt(f.commits)} ${f.commits === 1 ? 'commit' : 'commits'}`;
+  ctx.fillText(`${monthYear(model.t0)} to ${monthYear(model.t1)} · ${about}`, PAD, 198);
 
-  const count = `${fmt(row.files)} ${row.files === 1 ? 'file' : 'files'}`;
-  ctx.font = `700 100px ${FONT}`;
+  const count = `${fmt(row.files)} ${row.files === 1 ? words.unit.slice(0, -1) : words.unit}`;
+  const countSize = fitFont(ctx, count, 700, 100, W - PAD * 2 - 260);
+  ctx.font = `700 ${countSize}px ${FONT}`;
   ctx.fillStyle = th.ink;
   ctx.fillText(count, PAD, 318);
   const countW = ctx.measureText(count).width;
   ctx.font = `400 36px ${FONT}`;
   ctx.fillStyle = th.muted;
-  ctx.fillText(`in ${monthYear(row.at)}`, PAD + countW + 22, 318);
+  ctx.fillText(`${words.when} ${monthYear(row.at)}`, PAD + countW + 22, 318);
 
-  drawCaption(ctx, captionAt(model, t), th);
+  drawCaption(ctx, (f.caption ?? ((at) => captionAt(model, at)))(t), th);
 
   // the picture itself, from the same stage the page draws, at twice the scale so its labels read in a chat
   ctx.save();

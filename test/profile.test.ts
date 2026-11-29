@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeGitHub, memoryKV, type FakeUser } from './fakeGitHub';
 import { apiFor } from './app';
+import { readPng } from './png';
 import { loadProfile } from '../src/lib/profileBuild';
 import { LoadError } from '../src/lib/build';
 import { decodePieces, encodePieces } from '../shared/bundle';
@@ -128,4 +129,39 @@ it('shows how to make the card for a person nobody has replayed yet', async () =
   expect(text).toContain('No replay of this profile yet');
   expect(text).toContain('/nobody-yet once to make it');
   expect((await apiFor(env)('/api/card/-bad.svg')).status).toBe(404);
+});
+
+describe('a shared person link', () => {
+  const html = '<title>repo-replay</title><meta name="description" content=""><meta property="og:title" content=""><meta property="og:description" content=""><meta property="og:image" content=""><meta property="og:image:alt" content="">';
+  const withPage = (e: Env): Env => ({ ...e, ASSETS: { fetch: async () => new Response(html, { headers: { 'content-type': 'text/html' } }) } as unknown as Fetcher });
+  const meta = (doc: string, key: string) => new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)"`).exec(doc)?.[1];
+
+  it('shows their name, numbers and own picture once they have a replay', async () => {
+    await loadProfile('ana', { api: apiFor(env) });
+    const doc = await (await apiFor(withPage(env))('/ana')).text();
+    expect(doc).toContain('<title>ana · repo-replay</title>');
+    expect(meta(doc, 'og:title')).toBe('Ana (ana) on GitHub, year by year');
+    expect(meta(doc, 'og:description')).toMatch(/^[\d,]+ commits to 3 repos since Feb 2022\. /);
+    // private repos are counted by GitHub but never named
+    expect(doc).not.toContain('secret-plans');
+    const image = meta(doc, 'og:image')!;
+    expect(image).toMatch(/^https:\/\/repo-replay\.test\/api\/og\/ana\.png\?v=\d+$/);
+
+    const res = await apiFor(env)(new URL(image).pathname + new URL(image).search);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=604800');
+    const img = readPng(new Uint8Array(await res.arrayBuffer()));
+    expect([img.w, img.h]).toEqual([1200, 630]);
+    expect((await apiFor(env)('/api/og/ana.png?v=1')).headers.get('cache-control')).toBe('public, max-age=3600');
+  });
+
+  it('falls back to the site picture before their first replay, and leaves files alone', async () => {
+    const doc = await (await apiFor(withPage(env))('/nobody-yet')).text();
+    expect(meta(doc, 'og:title')).toBe('nobody-yet on GitHub, year by year');
+    expect(meta(doc, 'og:image')).toBe('https://repo-replay.test/preview.png');
+    const og = await apiFor(env)('/api/og/nobody-yet.png');
+    expect(og.status).toBe(302);
+    expect((await apiFor(env)('/api/og/-bad.png')).status).toBe(404);
+    for (const path of ['/preview.png', '/robots.txt', '/api', '/assets']) expect(await (await apiFor(withPage(env))(path)).text(), path).toBe('static');
+  });
 });

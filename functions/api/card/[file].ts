@@ -4,13 +4,10 @@ import { cardSvg, lookOf, placeholderSvg } from '../../../shared/chart';
 import { readCardOptions } from '../../../shared/cardOptions';
 import { graphCardSvg } from '../../../shared/graphCard';
 import { isOwner } from '../../../shared/names';
-import { profileChart, profileSnapshots } from '../../../shared/profileModel';
+import { cardChart, profileSnapshots } from '../../../shared/profileModel';
 
 // A person's README card: /api/card/<name>.svg, with the same options as a repo's.
 // It draws their saved profile; opening their replay page is what brings it up to date.
-
-// a card animates through at most this many points in time, so years of weekly rows stay small
-const CARD_ROWS = 60;
 
 function svg(body: string, maxAge: number): Response {
   return new Response(body, {
@@ -34,8 +31,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env })
   try {
     const profile = await savedProfile(env, login);
     if (!profile || !profile.committed.length) return placeholder();
-    const weeks = profile.weeks.length;
-    const chart = profileChart(profile, Math.max(1, Math.ceil(weeks / CARD_ROWS)));
+    const chart = cardChart(profile);
     const graph = o.style === 'graph';
     return svg(graph ? graphCardSvg(chart.model, profileSnapshots(chart), [], look) : cardSvg(chart.model, look), 3600);
   } catch {
