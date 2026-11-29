@@ -1,6 +1,6 @@
 import type { GitHub } from './github';
 import { GitHubError, toSeconds } from './github';
-import { MAX_YEARS, WEEK, yearStart, type ProfileRepo, type RepoWeeks, type UserHeader, type YearHeader } from '../shared/profile';
+import { MAX_YEARS, WEEK, yearStart, type ProfileRepo, type RepoDetail, type RepoWeeks, type UserHeader, type YearHeader } from '../shared/profile';
 
 export const USER = `query User($login: String!) {
   rateLimit { remaining resetAt }
@@ -154,4 +154,46 @@ export async function readYear(gh: GitHub, login: string, year: number, now: num
     },
     repos,
   };
+}
+
+interface RepoFields {
+  nameWithOwner: string;
+  isPrivate: boolean;
+  languages: { edges: { size: number; node: { name: string; color: string | null } }[] };
+  object: { entries?: { name: string; type: string; object: { entries?: { type: string }[] } | null }[] } | null;
+}
+
+/** One query for several repos: each repo's top folders (and what they hold) and its languages. */
+export function reposQuery(count: number): string {
+  const vars = Array.from({ length: count }, (_, i) => `$o${i}: String!, $n${i}: String!`).join(', ');
+  const fields = 'nameWithOwner isPrivate languages(first: 6, orderBy: { field: SIZE, direction: DESC }) { edges { size node { name color } } } '
+    + 'object(expression: "HEAD:") { ... on Tree { entries { name type object { ... on Tree { entries { type } } } } } }';
+  const repos = Array.from({ length: count }, (_, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) { ${fields} }`).join('\n  ');
+  return `query Repos(${vars}) {\n  ${repos}\n}`;
+}
+
+const MAX_FOLDERS = 14;
+
+/** What each repo is made of. Private repos and ones GitHub can't find are left out. */
+export async function readRepos(gh: GitHub, repos: string[]): Promise<RepoDetail[]> {
+  const variables: Record<string, string> = {};
+  repos.forEach((r, i) => {
+    const [owner, name] = r.split('/');
+    variables[`o${i}`] = owner;
+    variables[`n${i}`] = name;
+  });
+  const data = await gh.graphql<Record<string, RepoFields | null>>(reposQuery(repos.length), variables);
+  const out: RepoDetail[] = [];
+  repos.forEach((_, i) => {
+    const r = data[`r${i}`];
+    if (!r || r.isPrivate) return;
+    const folders = (r.object?.entries ?? [])
+      .filter((e) => e.type === 'tree' && !e.name.startsWith('.'))
+      .map((e): [string, number] => [e.name, e.object?.entries?.length ?? 0])
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+      .slice(0, MAX_FOLDERS);
+    const languages = r.languages.edges.map((e): [string, number, string | null] => [e.node.name, e.size, e.node.color]);
+    out.push({ repo: r.nameWithOwner, folders, languages });
+  });
+  return out;
 }

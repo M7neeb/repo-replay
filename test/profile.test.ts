@@ -77,8 +77,13 @@ it('refuses a saved profile someone changed on the way', async () => {
   const res = await apiFor(env)('/api/profile', { method: 'POST', body: encodePieces(forged) });
   expect(res.status).toBe(422);
   // and one with a year left out
-  const short = await apiFor(env)('/api/profile', { method: 'POST', body: encodePieces(pieces.slice(0, -1)) });
+  const lastYear = pieces.findLastIndex((p) => p.body.includes('"kind":"year"'));
+  const short = await apiFor(env)('/api/profile', { method: 'POST', body: encodePieces(pieces.filter((_, i) => i !== lastYear)) });
   expect(short.status).toBe(422);
+  // what the repos are made of can't be changed either
+  const details = pieces.map((s) => (s.body.includes('"kind":"repos"') ? { ...s, body: s.body.replace('TypeScript', 'COBOL') } : s));
+  expect(details.some((s) => s.body.includes('COBOL'))).toBe(true);
+  expect((await apiFor(env)('/api/profile', { method: 'POST', body: encodePieces(details) })).status).toBe(422);
 });
 
 it('says when there is no such person', async () => {
@@ -162,7 +167,7 @@ describe('a shared person link', () => {
     const og = await apiFor(env)('/api/og/nobody-yet.png');
     expect(og.status).toBe(302);
     expect((await apiFor(env)('/api/og/-bad.png')).status).toBe(404);
-    for (const path of ['/preview.png', '/robots.txt', '/api', '/assets']) expect(await (await apiFor(withPage(env))(path)).text(), path).toBe('static');
+    for (const path of ['/preview.png', '/robots.txt', '/api', '/assets', '/explore']) expect(await (await apiFor(withPage(env))(path)).text(), path).toBe('static');
   });
 });
 
@@ -199,4 +204,16 @@ describe('a year in review', () => {
     expect(all).toContain('>big<');
     expect(await (await apiFor(env)('/api/card/ana.svg?year=2011')).text()).toContain('No replay of this profile yet');
   });
+});
+
+it('learns what the busiest repos are made of, never naming private ones, and keeps it with the profile', async () => {
+  const { profile, pieces } = await loadProfile('ana', { api: apiFor(env) });
+  expect(pieces.some((p) => p.kind === 'repos')).toBe(true);
+  expect(Object.keys(profile.details ?? {}).sort()).toEqual(['acme/widget', 'ana/big', 'ana/notes']);
+  expect(profile.details!['ana/big']).toEqual({ repo: 'ana/big', folders: [['src', 3], ['docs', 1]], languages: [['TypeScript', 9000, '#3178c6'], ['CSS', 1000, '#663399']] });
+  // the saved copy has it too, so the next visit doesn't ask again
+  const again = await loadProfile('ana', { api: apiFor(env) });
+  expect(again.cached).toBe(true);
+  expect(again.profile.details?.['ana/big']).toBeDefined();
+  expect(gh.calls.filter((c) => c === 'graphql:Repos')).toHaveLength(1);
 });

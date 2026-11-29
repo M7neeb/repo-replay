@@ -13,6 +13,7 @@ import { onRequestGet as personPage } from '../functions/[login]';
 import { onRequestGet as personOg } from '../functions/api/og/[file]';
 import { onRequestGet as profileStart } from '../functions/api/profile/[login]';
 import { onRequestGet as profileYear } from '../functions/api/profile/[login]/[year]';
+import { onRequestGet as profileRepos } from '../functions/api/profile/[login]/repos';
 import { onRequestPost as profileStore } from '../functions/api/profile/index';
 import type { Env } from '../server/env';
 import type { Api } from '../src/lib/build';
@@ -41,6 +42,9 @@ export function apiFor(env: Env, log: string[] = []): Api {
     } else if (pc) {
       handler = personCard as Handler;
       params = { file: decodeURIComponent(pc[1]) };
+    } else if (py && py[2] === 'repos') {
+      handler = profileRepos as Handler;
+      params = { login: decodeURIComponent(py[1]) };
     } else if (py) {
       handler = profileYear as Handler;
       params = { login: decodeURIComponent(py[1]), year: py[2] };

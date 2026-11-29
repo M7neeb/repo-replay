@@ -12,8 +12,14 @@ you can switch between:
 
 - **Live ticker**: the files, stacked by top-level folder, with the camera following the newest
   commit and the scale growing with the project. At the end it pulls back to show everything.
+  Switch it to **Size** to stack the bytes the files hold instead, and point at it to read every
+  folder's count on any date.
 - **Graph**: every folder is a dot joined to the folder it sits in. Folders appear, grow and fade
-  away as the project changes.
+  away as the project changes. Point at a dot (or tap it) to see its path and size, with the folders
+  it's joined to lit up.
+
+It plays at half, normal or double speed, the milestones can be turned off, and space and the arrow
+keys play, pause and step.
 
 Captions mark the moments you can check on GitHub: the first commit, the first release, a folder
 arriving or taking over, the busiest stretch, a big cleanup.
@@ -27,10 +33,14 @@ arriving or taking over, the busiest stretch, a big cleanup.
   catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,
   hide parts of it, drop the background, add a border and pick a width; the line you copy keeps it.
 
+**Famous projects.** `/explore` has two dozen well-known projects (React, Linux, Rust, PyTorch and
+more) as cards you can browse, filter and open.
+
 **Profiles.** `/:name` (the same address as on GitHub) replays a person's public work: their commits
 stacked by repo in the live ticker, and in the graph the person in the middle with their repos and
 organisations around them. The numbers are GitHub's own, the ones behind the green squares, so private
-work only shows as a count when the person has chosen to share it. A profile link shows the person's
+work only shows as a count when the person has chosen to share it. Their busiest repos open into
+their top folders in the graph, and their languages are shown, weighted by where their commits went. A profile link shows the person's
 own chart when shared, and it can be saved as a video and put on their profile like a repo's.
 
 **A year in review.** `/:name?year=2026` plays one year of a person's work and sums it up in a few
@@ -65,7 +75,9 @@ Profiles are read the same way, one year per call:
   the years to read.
 - `GET /api/profile/:name/:year` reads one year: commits per repo per week, plus that year's pull
   requests, issues and reviews. Finished years can't change, so they're cached for a month.
-- `POST /api/profile` saves the signed years to KV.
+- `GET /api/profile/:name/repos?list=…` reads what up to 12 of their busiest repos are made of (top
+  folders, languages by size) in one query.
+- `POST /api/profile` saves the signed pieces to KV.
 
 Everything else reads saved replays and never calls GitHub:
 

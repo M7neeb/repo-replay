@@ -1,4 +1,4 @@
-import { niceMax, THEMES, type ChartModel, type ThemeName } from '../../shared/chart';
+import { bytesText, niceMax, THEMES, type ChartModel, type Measure, type ThemeName } from '../../shared/chart';
 import type { Replay } from '../../shared/replay';
 
 // The replay's picture, in two views: a live ticker (files over time, stacked by folder, with a camera
@@ -23,6 +23,8 @@ const hourOf = (t: number) => `${String(new Date(t * 1000).getUTCHours()).padSta
 const dayMonth = (t: number) => { const d = new Date(t * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
 const monthYear = (t: number) => { const d = new Date(t * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const yearOf = (t: number) => String(new Date(t * 1000).getUTCFullYear());
+/** "#257de0" at alpha 0.3, for gradients */
+const rgba = (hex: string, a: number) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
 
 export interface GraphNode {
   path: string;
@@ -49,6 +51,12 @@ export interface StageData {
   /** the dot in the middle of the graph */
   rootName: string;
   nodeName: (n: GraphNode) => string;
+  /** how a value reads on screen (a count by default; sizes in KB and MB) */
+  value?: (n: number) => string;
+  /** the same, short, for the axis */
+  axis?: (n: number) => string;
+  /** what one file's worth of the measure is, so dots of bytes come out as big as dots of files */
+  unit?: number;
 }
 
 /** Commits per bin: a week for long histories, a day or less for young ones. */
@@ -64,12 +72,14 @@ export function activityBins(replay: Replay, t0: number, t1: number): { bins: nu
 }
 
 /** Folders at each snapshot, up to four levels deep, keeping the biggest few hundred. */
-export function graphNodes(replay: Replay, series: string[]): { ats: number[]; nodes: GraphNode[] } {
+export function graphNodes(replay: Replay, series: string[], measure: Measure = 'files'): { ats: number[]; nodes: GraphNode[] } {
+  const at = measure === 'bytes' ? 1 : 2;
   const snaps = replay.snapshots;
   const totals = new Map<string, number[]>();
   snaps.forEach((s, i) => {
-    for (const [p, , files] of s.entries) {
-      const path = replay.paths[p];
+    for (const e of s.entries) {
+      const path = replay.paths[e[0]];
+      const files = e[at];
       const parts = path.split('/');
       // "a/b/" is a folder rolled up whole and "a/b/c.ts" a file in a/b: either way two folders deep
       const folders = parts.length - 1;
@@ -96,10 +106,17 @@ export function graphNodes(replay: Replay, series: string[]): { ats: number[]; n
   return { ats: snaps.map((s) => s.at), nodes };
 }
 
-export function stageData(replay: Replay, model: ChartModel): StageData {
+/** The average size of a file in the newest snapshot. */
+function bytesPerFile(replay: Replay): number {
+  const last = replay.snapshots.at(-1);
+  return last && last.files ? Math.max(1, last.bytes / last.files) : 1;
+}
+
+export function stageData(replay: Replay, model: ChartModel, measure: Measure = 'files'): StageData {
   const { bins, binLen } = activityBins(replay, model.t0, model.t1);
-  const { ats, nodes } = graphNodes(replay, model.series);
+  const { ats, nodes } = graphNodes(replay, model.series, measure);
   return {
+    ...(measure === 'bytes' ? { value: bytesText, axis: bytesText, unit: bytesPerFile(replay) } : {}),
     model, bins, week0: model.t0, binLen, ats, nodes,
     names: [...model.series.map((s) => `${s}/`), 'other'],
     rootName: model.name,
@@ -116,6 +133,10 @@ interface Sim {
 /** Holds what moves smoothly from frame to frame (camera, scale, the graph layout) for one canvas. */
 export class Stage {
   view: View = 'ticker';
+  /** where the pointer is over the picture, in its own pixels; null when it isn't */
+  pointer: { x: number; y: number } | null = null;
+  /** what the pointer was last found on: a node's path, the root's name, or null */
+  picked: string | null = null;
   private win = 0;
   private yMax = 0;
   private year = '';
@@ -160,6 +181,7 @@ export class Stage {
     ctx.rect(box.x, box.y, box.w, box.h);
     ctx.clip();
     ctx.textBaseline = 'alphabetic';
+    if (this.view !== 'graph') this.picked = null;
     if (this.view === 'graph') this.drawGraph(ctx, box, t, now, th, opts);
     else this.drawTicker(ctx, box, t, now, th, opts);
     ctx.restore();
@@ -312,7 +334,7 @@ export class Stage {
       const y = Math.round(Y(g)) + 0.5;
       ctx.strokeStyle = th.grid;
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-      if (!card) this.text(ctx, short(g), x0 + 2, y - 5, 11, 500, th.muted);
+      if (!card) this.text(ctx, (this.data.axis ?? short)(g), x0 + 2, y - 5, 11, 500, th.muted);
     }
     ctx.strokeStyle = th.faint;
     ctx.beginPath(); ctx.moveTo(x0, yBase + 0.5); ctx.lineTo(x1, yBase + 0.5); ctx.stroke();
@@ -344,10 +366,12 @@ export class Stage {
       this.trace(ctx, edge(j), true);
       this.trace(ctx, edge(j - 1).reverse(), false);
       ctx.closePath();
-      ctx.globalAlpha = th.fill;
-      ctx.fillStyle = this.colour(th, k);
+      // each band fades towards the baseline, as on the README card
+      const g = ctx.createLinearGradient(0, yTop, 0, yBase);
+      g.addColorStop(0, rgba(this.colour(th, k), Math.min(0.6, th.fill * 1.5)));
+      g.addColorStop(1, rgba(this.colour(th, k), th.fill * 0.45));
+      ctx.fillStyle = g;
       ctx.fill();
-      ctx.globalAlpha = 1;
     });
     ctx.lineJoin = 'round';
     keys.forEach((k, j) => {
@@ -419,9 +443,15 @@ export class Stage {
       const room = box.x + box.w - lx - 20;
       while (name.length > 4 && this.measure(ctx, name, size, 700) > room) name = `${name.slice(0, -2)}…`;
       this.text(ctx, name, lx + 17, l.y - 1, size, 700, th.ink);
-      this.text(ctx, fmt(l.v), lx + 17, l.y + (card ? 11 : 13), card ? 10.5 : 11.5, 500, th.muted);
+      this.text(ctx, (this.data.value ?? fmt)(l.v), lx + 17, l.y + (card ? 11 : 13), card ? 10.5 : 11.5, 500, th.muted);
     }
     if (!card) this.activity(ctx, th, x0, x1, box.y + box.h - 44, 28, left, right, t, X);
+    // pointing at the chart reads it off at that date (only where it has been drawn)
+    const p = this.pointer;
+    if (!card && p && p.x >= x0 && p.x <= Math.min(x1, xp) && p.y >= yTop && p.y <= yBase) {
+      const at = left + ((p.x - x0) / Math.max(x1 - x0, 1)) * (right - left);
+      this.readout(ctx, th, at, p.x, yTop, yBase, Y, box.x + box.w);
+    }
   }
 
   private axis(ctx: Ctx, th: Theme, x0: number, x1: number, yBase: number, left: number, right: number, X: (a: number) => number, skip: number) {
@@ -441,6 +471,49 @@ export class Stage {
     const y0 = new Date(left * 1000).getUTCFullYear() + 1, y1 = new Date(right * 1000).getUTCFullYear();
     const every = [1, 2, 4, 5, 10].find((e) => ((y1 - y0 + 1) / e) * 46 <= x1 - x0) ?? 10;
     for (let y = y0; y <= y1; y += every) put(String(y), X(Date.UTC(y, 0, 1) / 1000));
+  }
+
+  /** Under the pointer: the date there and what each folder held, read off the stack. */
+  private readout(ctx: Ctx, th: Theme, at: number, px: number, yTop: number, yBase: number, Y: (v: number) => number, xr: number) {
+    const v = this.interp(at), keys = v.v.map((_, k) => k);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = th.muted; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px + 0.5, yTop + 18); ctx.lineTo(px + 0.5, yBase); ctx.stroke();
+    ctx.restore();
+    let acc = 0;
+    for (const k of keys) {
+      acc += v.v[k];
+      if (v.v[k] < 0.5) continue;
+      ctx.fillStyle = th.surface; ctx.beginPath(); ctx.arc(px, Y(acc), 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = this.colour(th, k); ctx.beginPath(); ctx.arc(px, Y(acc), 3, 0, Math.PI * 2); ctx.fill();
+    }
+    const val = this.data.value ?? fmt;
+    const rows = keys.filter((k) => v.v[k] >= 0.5).sort((a, b) => v.v[b] - v.v[a]).slice(0, 5);
+    const lines: [string, string, string | null][] = [[this.dateAt(at), val(v.files), null], ...rows.map((k): [string, string, string] => [this.data.names[k] ?? 'other', val(v.v[k]), this.colour(th, k)])];
+    this.tip(ctx, th, px, yTop + 24, lines, xr);
+  }
+
+  /** A small box of label and value lines next to x (left of it when there is no room on the right). */
+  private tip(ctx: Ctx, th: Theme, x: number, y: number, lines: [string, string, string | null][], xMax: number) {
+    const pad = 8, lh = 17;
+    const w = Math.max(...lines.map(([a, b], i) => this.measure(ctx, a, 12, i ? 500 : 700) + this.measure(ctx, b, 12, 600) + 22 + (i ? 12 : 0)));
+    const h = lines.length * lh + pad * 1.4;
+    const bx = x + 12 + w > xMax ? x - 12 - w : x + 12;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.12)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = th.surface;
+    ctx.beginPath(); ctx.roundRect(bx, y, w, h, 6); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = th.faint; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(bx + 0.5, y + 0.5, w - 1, h - 1, 6); ctx.stroke();
+    lines.forEach(([a, b, c], i) => {
+      const ly = y + pad + lh * i + 11;
+      let lx = bx + pad;
+      if (c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(lx + 4, ly - 4, 4, 0, Math.PI * 2); ctx.fill(); lx += 12; }
+      this.text(ctx, a, lx, ly, 12, i ? 500 : 700, th.ink);
+      this.text(ctx, b, bx + w - pad, ly, 12, 600, i ? th.muted : th.ink, 'right');
+    });
   }
 
   /** Milestone flags; labels that would collide step down a row. */
@@ -503,7 +576,7 @@ export class Stage {
       s.last = v;
       s.vis += ((v > 0 ? 1 : 0) - s.vis) * 0.12;
       if (s.vis < 0.02 && !v) s.born = false;
-      s.r = 1.5 + Math.pow(v, 0.33) * 1.3;
+      s.r = 1.5 + Math.pow(v / (this.data.unit ?? 1), 0.33) * 1.3;
       s.glow *= 0.94;
     });
     // repulsion between nearby dots, bucketed so big trees stay cheap
@@ -547,6 +620,21 @@ export class Stage {
       n.x += clamp(n.vx, -6, 6); n.y += clamp(n.vy, -6, 6);
     }
     root.x *= 0.9; root.y *= 0.9;
+    // no two dots overlap: any that do are pushed apart, half each, so big folders never hide each other
+    for (const a of live) {
+      const cx = Math.floor(a.x / CELL), cy = Math.floor(a.y / CELL);
+      for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        for (const b of cells.get(`${gx},${gy}`) ?? []) {
+          if (b === a) continue;
+          const dx = a.x - b.x, dy = a.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          const overlap = a.r + b.r + 4 - d;
+          if (overlap <= 0) continue;
+          const push = Math.min(overlap, 8) / 2;
+          a.x += (dx / d) * push; a.y += (dy / d) * push;
+          b.x -= (dx / d) * push; b.y -= (dy / d) * push;
+        }
+      }
+    }
   }
 
   private drawGraph(ctx: Ctx, box: Box, t: number, now: number, th: Theme, opts: { card?: boolean }) {
@@ -572,14 +660,37 @@ export class Stage {
     const R = (r: number) => Math.max(1.2, r * cam.s * 0.9);
     const pos = (i: number) => (i < 0 ? root : S[i]);
 
+    // the dot under the pointer, with everything it is joined to; the rest steps back
+    const picked = ((): number | null => {
+      const ptr = this.pointer;
+      if (card || !ptr) return null;
+      let best = Infinity, found: number | null = null;
+      const near = (i: number, x: number, y: number, r: number) => {
+        const d = Math.hypot(ptr.x - x, ptr.y - y);
+        if (d <= Math.max(r, 6) + 5 && d < best) { best = d; found = i; }
+      };
+      near(-1, X(root.x), Y(root.y), R(root.r));
+      S.forEach((s, i) => { if (s.vis > 0.5) near(i, X(s.x), Y(s.y), R(s.r)); });
+      return found;
+    })();
+    this.picked = picked === null ? null : picked < 0 ? this.data.rootName : nodes[picked].path;
+    const lit = new Set<number>();
+    if (picked !== null) {
+      lit.add(picked);
+      for (let i = picked; i >= 0; i = nodes[i].parent) lit.add(nodes[i].parent);
+      nodes.forEach((n, i) => { if (n.parent === picked) lit.add(i); });
+    }
+    const dim = (i: number) => (picked === null || lit.has(i) ? 1 : 0.22);
+
     ctx.lineWidth = 1;
     nodes.forEach((n, i) => {
       const s = S[i];
       if (s.vis < 0.03) return;
       const p = pos(n.parent);
-      ctx.strokeStyle = th.faint;
-      ctx.lineWidth = 1;
-      ctx.globalAlpha = s.vis * 0.9;
+      const on = picked !== null && lit.has(i) && lit.has(n.parent);
+      ctx.strokeStyle = on ? this.colour(th, n.key) : th.faint;
+      ctx.lineWidth = on ? 1.6 : 1;
+      ctx.globalAlpha = s.vis * 0.9 * (on ? 1 : dim(i));
       ctx.beginPath(); ctx.moveTo(X(p.x), Y(p.y)); ctx.lineTo(X(s.x), Y(s.y)); ctx.stroke();
       if (s.glow > 0.15) { ctx.strokeStyle = this.colour(th, n.key); ctx.lineWidth = 1.5; ctx.globalAlpha = s.glow * 0.8 * s.vis; ctx.stroke(); }
     });
@@ -588,13 +699,18 @@ export class Stage {
       if (s.vis < 0.03) continue;
       const c = this.colour(th, nodes[i].key), r = R(s.r);
       if (s.glow > 0.05) { ctx.globalAlpha = s.glow * 0.35 * s.vis; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), r + 7 * s.glow, 0, Math.PI * 2); ctx.fill(); }
-      ctx.globalAlpha = s.vis;
+      ctx.globalAlpha = s.vis * dim(i);
+      // a ring of the background keeps neighbouring dots apart
+      ctx.fillStyle = th.surface;
+      ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), r + 1.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = c;
       ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), r, 0, Math.PI * 2); ctx.fill();
+      if (i === picked) { ctx.strokeStyle = th.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), r + 3.5, 0, Math.PI * 2); ctx.stroke(); }
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = dim(-1);
     ctx.fillStyle = th.ink;
     ctx.beginPath(); ctx.arc(X(root.x), Y(root.y), R(root.r), 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
 
     // labels: the repo, its top-level folders and the biggest folders below; none on top of another
     const boxes: number[][] = [];
@@ -607,6 +723,7 @@ export class Stage {
       const b = [X(p.x) - w / 2 - 3, y - size, X(p.x) + w / 2 + 3, y + 4];
       if (boxes.some((o) => o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3])) return;
       boxes.push(b);
+      alpha *= dim(i);
       ctx.fillStyle = th.surface;
       ctx.globalAlpha = alpha * 0.7;
       ctx.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
@@ -619,7 +736,8 @@ export class Stage {
     const firsts = nodes.map((n, i) => i).filter((i) => nodes[i].depth === 1 && S[i].vis > 0.5 && S[i].last >= (card ? 1 : 8) && R(S[i].r) > (card ? 2 : 0)).sort((a, b) => S[b].last - S[a].last);
     for (const i of firsts) label(i, card ? 10.5 : 12, 700, th.ink, S[i].vis);
     if (!card) {
-      const deep = nodes.map((n, i) => i).filter((i) => nodes[i].depth === 2 && S[i].vis > 0.6 && S[i].last >= 30).sort((a, b) => S[b].last - S[a].last).slice(0, 4);
+      if (picked !== null) for (const i of lit) if (i >= 0 && i !== picked && !labelled.has(i)) label(i, 11, 600, th.ink, S[i].vis);
+      const deep = nodes.map((n, i) => i).filter((i) => nodes[i].depth >= 2 && S[i].vis > 0.6 && R(S[i].r) >= 7).sort((a, b) => S[b].last - S[a].last).slice(0, 8);
       for (const i of deep) label(i, 11, 500, th.muted, S[i].vis * 0.9);
       // a new folder is named for a moment as it appears
       this.callouts = this.callouts.filter((c) => now - c.at < 1800);
@@ -627,6 +745,17 @@ export class Stage {
         if (labelled.has(c.i)) continue;
         const k = (now - c.at) / 1800, a = k < 0.15 ? k / 0.15 : k > 0.7 ? (1 - k) / 0.3 : 1;
         label(c.i, 11, 600, th.ink, a * S[c.i].vis);
+      }
+      if (picked !== null) {
+        const i: number = picked;
+        const p = pos(i);
+        const val = this.data.value ?? fmt;
+        const inside = nodes.filter((n) => n.parent === i).length;
+        const lines: [string, string, string | null][] = i < 0
+          ? [[this.data.rootName, val(this.interp(t).files), null]]
+          : [[this.data.nodeName(nodes[i]), val(S[i].last), this.colour(th, nodes[i].key)], [nodes[i].path, '', null]];
+        if (i >= 0 && inside) lines.push([`${inside} inside`, '', null]);
+        this.tip(ctx, th, X(p.x) + R(i < 0 ? root.r : S[i].r), Y(p.y) - 14, lines, box.x + box.w);
       }
       this.legend(ctx, th, t, box.x, box.x + box.w, box.y + box.h - 72);
       const X2 = (a: number) => box.x + ((a - m.t0) / this.span()) * box.w;
@@ -643,7 +772,7 @@ export class Stage {
     let x = xl, yy = y;
     for (let k = 0; k < s.v.length; k++) {
       if (s.v[k] < 0.5) continue;
-      const name = this.data.names[k] ?? 'other', v = fmt(s.v[k]);
+      const name = this.data.names[k] ?? 'other', v = (this.data.value ?? fmt)(s.v[k]);
       const w = 14 + this.measure(ctx, name, 12, 700) + 6 + this.measure(ctx, v, 12, 500) + 16;
       if (x + w > xr && x > xl) { x = xl; yy += 18; }
       if (yy > y + 18) break;

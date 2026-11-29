@@ -48,6 +48,24 @@ export interface YearHeader {
   unplaced: number;
 }
 
+/** What a repo is made of, for the graph and the languages: its top folders and its languages by size. */
+export interface RepoDetail {
+  repo: string;
+  /** top-level folders, with how many things (files and folders) each holds directly */
+  folders: [name: string, entries: number][];
+  /** languages, most code first: name, bytes, GitHub's colour for it */
+  languages: [name: string, bytes: number, color: string | null][];
+}
+
+export interface ReposHeader {
+  kind: 'repos';
+  login: string;
+  readAt: number;
+}
+
+/** At most this many repos are looked into, the ones with the most commits. */
+export const DETAIL_REPOS = 12;
+
 export interface YearData {
   repos: RepoWeeks[];
 }
@@ -86,6 +104,8 @@ export interface Profile {
   everFirst?: Record<string, number>;
   /** for one year: the commits GitHub counted the year before, when that year is known */
   previousCommits?: number;
+  /** what the busiest repos are made of, when it was read */
+  details?: Record<string, RepoDetail>;
   /** commits per week from week0, all repos together */
   weeks: number[];
   week0: number;
@@ -185,7 +205,7 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
   };
 }
 
-export type ProfilePiece = UserHeader | (YearHeader & YearData);
+export type ProfilePiece = UserHeader | (YearHeader & YearData) | (ReposHeader & { repos: RepoDetail[] });
 
 /**
  * The profile from its pieces: all of it, or one year of it. A year knows when each of its repos got its
@@ -196,11 +216,15 @@ export function profileFromPieces(pieces: ProfilePiece[], year?: number): Profil
   if (!user) throw new ProfileError('no user');
   const years = pieces.filter((p): p is YearHeader & YearData => p.kind === 'year');
   const all = assembleProfile(user, years);
+  const found = pieces.find((p): p is ReposHeader & { repos: RepoDetail[] } => p.kind === 'repos' && p.login.toLowerCase() === user.login.toLowerCase());
+  const details = found ? Object.fromEntries(found.repos.map((r) => [r.repo, r])) : undefined;
+  all.details = details;
   if (year === undefined) return all;
   const one = years.find((y) => y.year === year);
   if (!one) throw new ProfileError('year out of place');
   const p = assembleProfile({ ...user, years: [year] }, [one]);
   p.year = year;
+  p.details = details;
   p.everFirst = Object.fromEntries(all.committed.map((r) => [r.repo, r.first]));
   const before = years.find((y) => y.year === year - 1);
   if (before) p.previousCommits = before.commits;

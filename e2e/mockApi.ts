@@ -134,7 +134,14 @@ export async function serveProfile(page: Page, login: string, years: FakeYear[])
   const { user, pieces } = fakeProfile(login, years);
   await page.route(`**/api/profile/${login}`, (route) => route.fulfill({ json: { status: 'build', user, piece: pieces[0] } }));
   await page.route(`**/api/profile/${login}/*`, (route) => {
-    const y = Number(new URL(route.request().url()).pathname.split('/').pop());
+    const last = new URL(route.request().url()).pathname.split('/').pop();
+    if (last === 'repos') {
+      // every repo asked about is TypeScript with some CSS, in src/ and docs/
+      const list = (new URL(route.request().url()).searchParams.get('list') ?? '').split(',').filter(Boolean);
+      const repos = list.map((repo) => ({ repo, folders: [['src', 6], ['docs', 2]], languages: [['TypeScript', 9000, '#3178c6'], ['CSS', 1000, '#663399']] }));
+      return route.fulfill({ json: { piece: { body: encodePiece({ kind: 'repos', login, readAt: headAt } as unknown as Header, { repos }), sig: '0'.repeat(64) } } });
+    }
+    const y = Number(last);
     route.fulfill({ json: { piece: pieces[1 + years.findIndex((x) => x.year === y)] } });
   });
   await page.route('**/api/profile', (route) => route.fulfill({ json: { saved: true } }));

@@ -86,3 +86,18 @@ it('says how much busier a year was in words', () => {
   expect(changeWords(-0.4)).toBe('40% fewer than');
   expect(changeWords(0.25)).toBe('25% more than');
 });
+
+it('weighs a person’s languages by where their commits went', async () => {
+  const { languageShares } = await import('./recap');
+  const p = {
+    committed: [{ repo: 'a/web', commits: 30, first: 0 }, { repo: 'b/kernel', commits: 10, first: 0 }, { repo: 'a/none', commits: 5, first: 0 }],
+    details: {
+      'a/web': { repo: 'a/web', folders: [], languages: [['TypeScript', 750, '#3178c6'], ['CSS', 250, '#663399']] },
+      'b/kernel': { repo: 'b/kernel', folders: [], languages: [['C', 1_000_000, '#555555']] },
+    },
+  } as unknown as Parameters<typeof languageShares>[0];
+  // 30 of 40 commits to a web app three quarters TypeScript; the huge kernel counts for its 10 commits only
+  expect(languageShares(p).map((l) => [l.name, +l.share.toFixed(4)])).toEqual([['TypeScript', 0.5625], ['C', 0.25], ['CSS', 0.1875]]);
+  expect(languageShares(p, 1).map((l) => l.name)).toEqual(['TypeScript', 'Other']);
+  expect(languageShares({ ...p, details: undefined })).toEqual([]);
+});

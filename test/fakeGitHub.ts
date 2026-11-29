@@ -175,6 +175,26 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
       }
       state.graphqlLeft--;
       if (op === 'User' || op === 'Year') return json(answerUser(op, variables as unknown as Record<string, string | null>));
+      if (op === 'Repos') {
+        // every repo has a src and a docs folder and is written in TypeScript and CSS; private ones say so
+        const secret = new Set([...users.values()].flatMap((u) => u.days.filter((d) => d[3]).map((d) => d[0].toLowerCase())));
+        const data: Record<string, unknown> = {};
+        for (let i = 0; `o${i}` in variables; i++) {
+          const repo = `${variables[`o${i}`]}/${variables[`n${i}`]}`;
+          data[`r${i}`] = {
+            nameWithOwner: repo,
+            isPrivate: secret.has(repo.toLowerCase()),
+            languages: { edges: [{ size: 9000, node: { name: 'TypeScript', color: '#3178c6' } }, { size: 1000, node: { name: 'CSS', color: '#663399' } }] },
+            object: { entries: [
+              { name: 'src', type: 'tree', object: { entries: [{ type: 'blob' }, { type: 'blob' }, { type: 'tree' }] } },
+              { name: 'docs', type: 'tree', object: { entries: [{ type: 'blob' }] } },
+              { name: '.github', type: 'tree', object: { entries: [{ type: 'blob' }] } },
+              { name: 'README.md', type: 'blob', object: null },
+            ] },
+          };
+        }
+        return json({ data });
+      }
       const repo = built.get(`${variables.owner}/${variables.name}`.toLowerCase());
       if (!repo) {
         return json({ data: { repository: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a Repository' }] });

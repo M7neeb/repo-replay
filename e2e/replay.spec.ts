@@ -265,8 +265,12 @@ test('a person’s year in review: pick a year, get its replay and recap, and a 
     { year: 2025, repos: [['ana/notes', weeks(1, 4)], ['acme/widget', weeks(5, 3)]] },
     { year: 2026, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
   ]);
+  await watchBlocked(page);
   await page.goto('/ana');
   await expect(page.getByTestId('recap')).toHaveCount(0);
+  // what the repos are written in, from the details of the busiest ones
+  await expect(page.locator('.langs')).toContainText('TypeScript90%');
+  await expect(page.locator('.langs')).toContainText('CSS10%');
   await page.getByRole('button', { name: '2025', exact: true }).click();
   await expect(page).toHaveURL(/\/ana\?year=2025$/);
   await expect(page.getByRole('button', { name: '2025', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -285,6 +289,7 @@ test('a person’s year in review: pick a year, get its replay and recap, and a 
   await page.getByRole('button', { name: 'All years' }).click();
   await expect(page).toHaveURL(/\/ana$/);
   await expect(page.getByTestId('recap')).toHaveCount(0);
+  expect(await blocked(page)).toEqual([]);
 });
 
 test('the home page takes a name straight to that person’s year', async ({ page }) => {
@@ -332,6 +337,85 @@ test('save video makes an MP4 of a person’s replay too', async ({ page }) => {
   }
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.getByRole('button', { name: 'Save video' })).toBeVisible();
+});
+
+test('the replay can show sizes, play faster and be worked from the keyboard', async ({ page }) => {
+  await serveSaved(page);
+  await page.goto('/sveltejs/svelte');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  const count = page.getByTestId('count');
+  await expect(count).toContainText('files');
+  await page.getByRole('button', { name: 'Size', exact: true }).click();
+  await expect(count).toContainText(/\d+(\.\d)? (KB|MB|GB) of files/);
+  await expect(page.locator('.rows .n').first()).toContainText(/(KB|MB|B)$/);
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await expect(count).toContainText('files');
+  // twice as fast: two seconds of playing cover what four would
+  await page.getByRole('button', { name: '2× speed' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('0');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.waitForTimeout(2000);
+  await page.keyboard.press('Space');
+  const at = Number(await page.getByRole('slider', { name: 'Position in the replay' }).inputValue());
+  // 31 s long: 2 s at 2× is about 4/31 of the way, well past what 1× would reach
+  expect(at).toBeGreaterThan(90);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('slider', { name: 'Position in the replay' })).toHaveValue(String(Math.min(1000, at + 50)));
+  await page.getByRole('button', { name: 'Milestones' }).click();
+  await expect(page.getByRole('button', { name: 'Milestones' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('famous projects can be browsed, filtered and opened', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'browse famous projects' }).click();
+  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.getByRole('heading', { name: 'Famous projects, replayed' })).toBeVisible();
+  const tiles = page.locator('.grid li');
+  const all = await tiles.count();
+  expect(all).toBeGreaterThan(20);
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await expect(tiles).toHaveCount(4);
+  // the cards wait as still pictures; the graph style swaps every one of them
+  await expect(tiles.first().locator('img')).toHaveAttribute('src', /speed=still/);
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await expect(tiles.first().locator('img')).toHaveAttribute('src', /style=graph/);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(tiles).toHaveCount(all);
+  await page.getByRole('link', { name: /facebook\/react/ }).click();
+  await expect(page).toHaveURL(/\/facebook\/react$/);
+  // back returns to the list
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Famous projects, replayed' })).toBeVisible();
+});
+
+test('pointing at the graph picks a dot, and the graph doesn’t move the playhead', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chromium', 'pointing needs a mouse');
+  await serveSaved(page);
+  await page.goto('/sveltejs/svelte');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  const canvas = page.locator('.chart canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(2500);
+  const b = (await canvas.boundingBox())!;
+  let picked = '';
+  for (let fy = 0.05; fy < 0.8 && !picked; fy += 0.03) {
+    for (let fx = 0.2; fx < 0.8 && !picked; fx += 0.03) {
+      await page.mouse.move(b.x + b.width * fx, b.y + b.height * fy);
+      await page.waitForTimeout(40);
+      picked = (await canvas.getAttribute('data-picked')) ?? '';
+    }
+  }
+  expect(picked).not.toBe('');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByRole('slider', { name: 'Position in the replay' })).toHaveValue('1000');
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height + 200);
+  await expect(canvas).toHaveAttribute('data-picked', '');
 });
 
 test('the card maker changes the card and the README line together', async ({ page }) => {

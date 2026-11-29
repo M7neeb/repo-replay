@@ -35,16 +35,27 @@ export function topFolder(path: string): string {
   return slash > 0 ? path.slice(0, slash) : '(files)';
 }
 
-/** Files per top-level folder in each snapshot. */
-export function folderCounts(replay: Replay): Map<string, number>[] {
+/** What the chart stacks: how many files, or how many bytes they hold. */
+export type Measure = 'files' | 'bytes';
+
+/** Files (or bytes) per top-level folder in each snapshot. */
+export function folderCounts(replay: Replay, measure: Measure = 'files'): Map<string, number>[] {
+  const at = measure === 'bytes' ? 1 : 2;
   return replay.snapshots.map((s) => {
     const m = new Map<string, number>();
-    for (const [i, , files] of s.entries) {
-      const k = topFolder(replay.paths[i]);
-      m.set(k, (m.get(k) ?? 0) + files);
+    for (const e of s.entries) {
+      const k = topFolder(replay.paths[e[0]]);
+      m.set(k, (m.get(k) ?? 0) + e[at]);
     }
     return m;
   });
+}
+
+/** 1,234,567 bytes as "1.2 MB": the sizes the page and the cards show. */
+export function bytesText(n: number): string {
+  if (n < 1000) return `${Math.round(n)} B`;
+  const [v, u] = n < 1e6 ? [n / 1e3, 'KB'] : n < 1e9 ? [n / 1e6, 'MB'] : [n / 1e9, 'GB'];
+  return `${v < 10 ? +v.toFixed(1) : Math.round(v)} ${u}`;
 }
 
 /** What the chart and the milestones need from one snapshot. */
@@ -55,9 +66,9 @@ export interface LightSnapshot {
   counts: Map<string, number>;
 }
 
-export function lightSnapshots(replay: Replay): LightSnapshot[] {
-  const counts = folderCounts(replay);
-  return replay.snapshots.map((s, i) => ({ at: s.at, files: s.files, truncated: s.truncated, counts: counts[i] }));
+export function lightSnapshots(replay: Replay, measure: Measure = 'files'): LightSnapshot[] {
+  const counts = folderCounts(replay, measure);
+  return replay.snapshots.map((s, i) => ({ at: s.at, files: measure === 'bytes' ? s.bytes : s.files, truncated: s.truncated, counts: counts[i] }));
 }
 
 export interface ChartRow {
@@ -93,11 +104,15 @@ export function cardTitle(model: Pick<ChartModel, 'owner' | 'name' | 'person'>):
   return `<text x="28" y="48" font-size="28" font-weight="600" class="i">${esc(w.prefix)}<tspan font-weight="700">${esc(model.name)}</tspan></text>`;
 }
 
-export function chartModel(replay: Replay, moments: Moment[] = replay.moments): ChartModel {
-  return chartModelFrom(replay.repo, lightSnapshots(replay), moments);
+/**
+ * The chart of files, or of bytes. Sizes keep the folders and colours that files picked (`series`), so a
+ * folder stays the same colour when the measure changes.
+ */
+export function chartModel(replay: Replay, moments: Moment[] = replay.moments, measure: Measure = 'files', series?: string[]): ChartModel {
+  return chartModelFrom(replay.repo, lightSnapshots(replay, measure), moments, series);
 }
 
-export function chartModelFrom(repo: RepoInfo, snapshots: LightSnapshot[], moments: Moment[]): ChartModel {
+export function chartModelFrom(repo: RepoInfo, snapshots: LightSnapshot[], moments: Moment[], keep?: string[]): ChartModel {
   const counts = snapshots.map((s) => s.counts);
   const t0 = repo.firstAt;
   const t1 = Math.max(repo.headAt, t0 + 1);
@@ -107,7 +122,7 @@ export function chartModelFrom(repo: RepoInfo, snapshots: LightSnapshot[], momen
     const dt = s.at - (i ? snapshots[i - 1].at : t0);
     for (const [k, n] of counts[i]) if (k !== '(files)' && !k.startsWith('.')) weight.set(k, (weight.get(k) ?? 0) + n * Math.max(dt, 1));
   });
-  const series = [...weight].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, SERIES_MAX).map(([k]) => k);
+  const series = keep ?? [...weight].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, SERIES_MAX).map(([k]) => k);
   // the chart starts from nothing at the first commit, unless a snapshot of the first commit exists
   const rows: ChartRow[] = snapshots[0]?.at <= t0 ? [] : [{ at: t0, files: 0, v: new Array(series.length + 1).fill(0) }];
   snapshots.forEach((s, i) => {

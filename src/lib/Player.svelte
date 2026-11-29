@@ -4,7 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import { fade, fly } from 'svelte/transition';
   import type { Replay } from '../../shared/replay';
-  import { chartModel, fmt, monthYear, rowAt, slot } from '../../shared/chart';
+  import { bytesText, chartModel, fmt, monthYear, rowAt, slot, type Measure } from '../../shared/chart';
   import { Stage, stageData, type View } from './stage';
   import { findMoments } from '../../shared/moments';
   import { captionAt, captionParts, cardUrl, clock, compact, durationFor, timeAt } from './playback';
@@ -17,7 +17,13 @@
   let { replay, note = '', example = false }: { replay: Replay; note?: string; example?: boolean } = $props();
 
   const moments = $derived(replay.moments.length ? replay.moments : findMoments(replay));
-  const model = $derived(chartModel(replay, moments));
+  // files, or the bytes they hold; sizes keep the folders and colours files picked
+  let measure = $state<Measure>('files');
+  const fileModel = $derived(chartModel(replay, moments));
+  const model = $derived(measure === 'files' ? fileModel : chartModel(replay, moments, 'bytes', fileModel.series));
+  // how fast it plays, and whether the milestones are marked on the picture
+  let rate = $state(1);
+  let marks = $state(true);
   const duration = $derived(durationFor(replay.repo.headAt - replay.repo.firstAt, replay.repo.commits));
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -45,7 +51,7 @@
   let width = $state(0);
   let canvas: HTMLCanvasElement | undefined = $state();
   let view = $state<View>('ticker');
-  const stage = $derived(new Stage(stageData(replay, model)));
+  const stage = $derived(new Stage(stageData(replay, marks ? model : { ...model, moments: [] }, measure)));
   const height = $derived(Math.round(Math.min(480, Math.max(300, width * 0.68))));
   let dark = $state(typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
   $effect(() => {
@@ -95,7 +101,7 @@
   function tick(now: number) {
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
-    progress = Math.min(1, progress + dt / duration);
+    progress = Math.min(1, progress + (dt * rate) / duration);
     if (progress >= 1) {
       playing = false;
       return;
@@ -110,6 +116,19 @@
     return () => cancelAnimationFrame(frame);
   });
   onDestroy(() => cancelAnimationFrame(frame));
+
+  // keys work while nothing else has the focus: space plays and pauses, the arrows step a twentieth
+  function onKey(e: KeyboardEvent) {
+    if (example || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = e.target as HTMLElement | null;
+    if (el && el !== document.body && el.closest('input, textarea, select, button, a, [contenteditable]')) return;
+    if (e.key === ' ') toggle();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      playing = false;
+      progress = Math.min(1, Math.max(0, progress + (e.key === 'ArrowLeft' ? -0.05 : 0.05)));
+    } else return;
+    e.preventDefault();
+  }
 
   function toggle() {
     if (!playing && progress >= 1) progress = 0;
@@ -142,6 +161,8 @@
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, w, h);
       untrack(() => s.draw(ctx, { x: 0, y: 0, w, h }, t, now, { theme: dark ? 'dark' : 'light', ending: progress >= 1, duration }));
+      // what the pointer is on, so a test can find it
+      if ((c.dataset.picked ?? '') !== (s.picked ?? '')) c.dataset.picked = s.picked ?? '';
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
@@ -153,20 +174,31 @@
     progress = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
   }
 
+  // the picture reads out what is under the pointer; on the ticker a press or drag also moves the
+  // playhead, on the graph a tap picks a dot instead
+  function point(e: PointerEvent) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    stage.pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+  }
   function chartDown(e: PointerEvent) {
+    point(e);
+    if (view === 'graph') return;
     playing = false;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     scrubFromPointer(e);
   }
-
   function chartMove(e: PointerEvent) {
+    if (e.pointerType === 'mouse' || (e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) point(e);
     if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) scrubFromPointer(e);
+  }
+  function chartLeave(e: PointerEvent) {
+    if (e.pointerType === 'mouse') stage.pointer = null;
   }
 
   async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     const { makeVideo } = await import('./saveVideo');
     const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
-    return makeVideo(model, replay.repo.commits, { theme: dark ? 'dark' : 'light', data: stageData(replay, model), view, format, signal, onProgress });
+    return makeVideo(fileModel, replay.repo.commits, { theme: dark ? 'dark' : 'light', data: stageData(replay, fileModel), view, format, signal, onProgress });
   }
 
   let copied = $state(false);
@@ -182,18 +214,20 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 <section class="player" class:example bind:this={section} aria-label="Replay of {replay.repo.owner}/{replay.repo.name}">
   <div class="intro">
     <svelte:element this={example ? 'h2' : 'h1'} class="repo">{replay.repo.owner}/<b>{replay.repo.name}</b></svelte:element>
     {#if replay.repo.description}<p class="desc">{replay.repo.description}</p>{/if}
     <p class="meta">
       {monthYear(replay.repo.firstAt)} to {monthYear(replay.repo.headAt)} · {fmt(replay.repo.commits)}
-      {replay.repo.commits === 1 ? 'commit' : 'commits'} · {compact(replay.repo.stars)} {replay.repo.stars === 1 ? 'star' : 'stars'}
+      {replay.repo.commits === 1 ? 'commit' : 'commits'}{#if replay.snapshots.at(-1)?.bytes} · {bytesText(replay.snapshots.at(-1)!.bytes)}{/if} · {compact(replay.repo.stars)} {replay.repo.stars === 1 ? 'star' : 'stars'}
       {#if replay.repo.forks}· {compact(replay.repo.forks)} {replay.repo.forks === 1 ? 'fork' : 'forks'}{/if}
       {#if replay.repo.npm}· <span title="{replay.repo.npm.name} on npm, the week before this replay was built">{compact(replay.repo.npm.weekly)} npm downloads a week</span>{/if}
     </p>
     <div class="now" aria-live="off">
-      <span class="count" data-testid="count" data-value={row.files}>{fmt(counted.current)} {row.files === 1 ? 'file' : 'files'}</span>
+      <span class="count" data-testid="count" data-value={row.files}>{#if measure === 'bytes'}{bytesText(counted.current)} <small>of files</small>{:else}{fmt(counted.current)} {row.files === 1 ? 'file' : 'files'}{/if}</span>
       <span class="when" data-testid="when">in {monthYear(row.at)}</span>
     </div>
     <p class="caption" data-testid="caption">
@@ -209,10 +243,11 @@
       <button aria-pressed={view === 'graph'} onclick={() => (view = 'graph')}>Graph</button>
     </div>
     <div
-      class="chart"
+      class="chart" class:graph={view === 'graph'}
       bind:clientWidth={width}
       onpointerdown={chartDown}
       onpointermove={chartMove}
+      onpointerleave={chartLeave}
       role="presentation"
     >
       <canvas bind:this={canvas} style="height: {height}px" aria-hidden="true"></canvas>
@@ -242,6 +277,21 @@
       />
       <span class="time">{clock(progress * duration)} / {clock(duration)}</span>
     </div>
+    {#if !example}
+      <div class="tools">
+        <div class="seg2" role="group" aria-label="Measure">
+          <button aria-pressed={measure === 'files'} onclick={() => (measure = 'files')}>Files</button>
+          <button aria-pressed={measure === 'bytes'} onclick={() => (measure = 'bytes')}>Size</button>
+        </div>
+        <div class="seg2" role="group" aria-label="Speed">
+          {#each [[0.5, '½×'], [1, '1×'], [2, '2×']] as [r, label] (r)}
+            <button aria-pressed={rate === r} aria-label="{label} speed" onclick={() => (rate = r as number)}>{label}</button>
+          {/each}
+        </div>
+        <button class="chip" aria-pressed={marks} onclick={() => (marks = !marks)}>Milestones</button>
+        <span class="keys">Space plays, arrows step</span>
+      </div>
+    {/if}
     {#if progress >= 1 && !example}
       <div class="ending" in:fade={{ duration: reduceMotion ? 0 : 400 }}>
         <p>{replay.repo.name} in {ending.age}</p>
@@ -263,7 +313,7 @@
         <li>
           <i class="sw {p.cls}" aria-hidden="true"></i>
           <span class="name">{p.name}</span>
-          <span class="n">{fmt(p.files)}</span>
+          <span class="n">{measure === 'bytes' ? bytesText(p.files) : fmt(p.files)}</span>
           <span class="pc">{Math.round((p.files / Math.max(row.files, 1)) * 100)}%</span>
         </li>
       {/each}
@@ -276,8 +326,8 @@
         {copied ? 'Link copied' : 'Copy link'}
       </button>
       <CardMaker
-        heading="Put it in your README"
-        blurb="Pick a style. Both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page."
+        heading="Put it in a README"
+        blurb="Paste the line into this repo’s README, or into your profile README to show the project there. Pick a style: both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page."
         group="card-style"
         card={(o) => cardUrl(origin, replay.repo.owner, replay.repo.name, o)}
         href="{origin}/{replay.repo.owner}/{replay.repo.name}"
@@ -324,6 +374,7 @@
   .said { display: inline-block; }
   .caption code { font: 600 0.9em ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
   .chart { margin: 4px 0 0; touch-action: pan-y; cursor: ew-resize; user-select: none; }
+  .chart.graph { cursor: default; }
   .chart canvas { display: block; width: 100%; }
   .views { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); margin: 4px 0 10px; }
   .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -362,6 +413,16 @@
   .actions { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 24px; }
   .btn { height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .seg2 { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); }
+  .seg2 button, .chip { height: 30px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color 0.15s, color 0.15s; }
+  .seg2 button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
+  .chip { height: 34px; border: 1px solid var(--line); border-radius: 17px; padding: 0 13px; }
+  .chip[aria-pressed='true'] { color: var(--ink); border-color: var(--muted); }
+  .chip[aria-pressed='false'] { text-decoration: line-through; }
+  .keys { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .count small { font-size: 0.45em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  @media (hover: none) { .keys { display: none; } }
   .btn.small { height: 34px; padding: 0 14px; font-size: 14px; }
 
   .tablewrap { margin-top: 20px; font-size: 14px; }

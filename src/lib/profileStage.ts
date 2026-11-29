@@ -38,6 +38,21 @@ export function profileView(p: Profile): ProfileView {
     labels.set(node, names[r.k]);
     nodes.push(node);
   }
+  // like a note graph: each repo GitHub described opens into its top folders, growing with the repo
+  const repoNode = new Map<number, number>();
+  nodes.forEach((n, i) => { if (n.depth >= 1 && labels.has(n)) repoNode.set(repos.find((r) => r.repo === n.path)!.k, i); });
+  for (const r of repos) {
+    const d = p.details?.[r.repo];
+    const at = repoNode.get(r.k);
+    if (!d || at === undefined || !d.folders.length) continue;
+    const total = d.folders.reduce((sum, [, n]) => sum + Math.max(n, 1), 0);
+    for (const [name, n] of d.folders) {
+      const share = Math.max(n, 1) / total;
+      const node: GraphNode = { path: `${r.repo}/${name}`, parent: at, depth: nodes[at].depth + 1, key: nodes[at].key, files: perRow.map((c) => c[r.k] * share) };
+      labels.set(node, `${name}/`);
+      nodes.push(node);
+    }
+  }
   const data: StageData = {
     model,
     bins: p.weeks.slice(firstWeek),

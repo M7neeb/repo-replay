@@ -116,3 +116,33 @@ export function recapLines(r: Recap): string[] {
   if (extras.length) lines.push(`Also **${extras.join(', ')}**`);
   return lines;
 }
+
+/**
+ * The languages a person writes in: each of their busiest repos' languages, weighted by how many of the
+ * person's commits went to that repo. Shares add up to 1; the smallest are folded into "Other".
+ */
+export function languageShares(p: Profile, keep = 5): { name: string; share: number; color: string | null }[] {
+  if (!p.details) return [];
+  const commits = new Map(p.committed.map((r) => [r.repo, r.commits]));
+  const weight = new Map<string, { w: number; color: string | null }>();
+  let total = 0;
+  for (const d of Object.values(p.details)) {
+    const c = commits.get(d.repo) ?? 0;
+    const bytes = d.languages.reduce((s, l) => s + l[1], 0);
+    if (!c || !bytes) continue;
+    total += c;
+    for (const [name, b, color] of d.languages) {
+      const e = weight.get(name) ?? { w: 0, color };
+      e.w += (c * b) / bytes;
+      weight.set(name, e);
+    }
+  }
+  if (!total) return [];
+  const list = [...weight].map(([name, e]) => ({ name, share: e.w / total, color: e.color })).sort((a, b) => b.share - a.share || (a.name < b.name ? -1 : 1));
+  const top = list.slice(0, keep);
+  const rest = list.slice(keep).reduce((s, l) => s + l.share, 0);
+  // a repo's languages GitHub didn't list (its first six only) leave a gap, which counts as other too
+  const missing = 1 - list.reduce((s, l) => s + l.share, 0);
+  if (rest + missing > 0.005) top.push({ name: 'Other', share: rest + missing, color: null });
+  return top;
+}

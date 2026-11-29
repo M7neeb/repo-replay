@@ -353,3 +353,20 @@ it('shortens long names in the key so every repo still gets its colour there', (
     expect(key).toHaveLength(4);
   }
 });
+
+describe('sizes', () => {
+  it('reads bytes the way people say them', async () => {
+    const { bytesText } = await import('./chart');
+    expect([0, 999, 1000, 15_300, 999_000, 1_250_000, 48_000_000, 2_400_000_000].map(bytesText)).toEqual(['0 B', '999 B', '1 KB', '15 KB', '999 KB', '1.3 MB', '48 MB', '2.4 GB']);
+  });
+
+  it('stacks bytes by folder and keeps the colours files gave the folders', () => {
+    const r = svelteLike();
+    const files = chartModel(r);
+    const bytes = chartModel(r, r.moments, 'bytes', files.series);
+    expect(bytes.series).toEqual(files.series);
+    const last = r.snapshots.at(-1)!;
+    expect(bytes.rows.at(-1)!.files).toBe(last.bytes);
+    for (const row of bytes.rows.slice(1)) expect(row.v.reduce((a, b) => a + b, 0)).toBe(row.files);
+  });
+});

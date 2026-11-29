@@ -8,9 +8,11 @@
   import type { Replay } from '../shared/replay';
   import { formatCount, plural } from './lib/summary';
   import Player from './lib/Player.svelte';
+  import Gallery from './lib/Gallery.svelte';
 
   type View =
     | { kind: 'home' }
+    | { kind: 'gallery' }
     | { kind: 'loading'; ref: RepoRef; progress: Progress }
     | { kind: 'done'; ref: RepoRef; loaded: Loaded; seconds: number }
     | { kind: 'failed'; ref: RepoRef; error: LoadError }
@@ -122,7 +124,13 @@
   function route() {
     const ref = refFromPath(location.pathname);
     const person = personFromPath(location.pathname);
-    if (ref) {
+    if (location.pathname === '/explore') {
+      controller?.abort();
+      controller = null;
+      view = { kind: 'gallery' };
+      document.title = 'Famous projects · repo-replay';
+      window.scrollTo(0, 0);
+    } else if (ref) {
       link = `github.com/${ref.owner}/${ref.name}`;
       linkError = '';
       open(ref);
@@ -235,12 +243,15 @@
     <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M2 19h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 16l4-5 4 2 4-6 4-4" fill="none" stroke="var(--s1)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     repo-replay
   </a>
+  <nav class="nav">
+    <a class="explore" href="/explore" aria-current={view.kind === 'gallery' ? 'page' : undefined} onclick={(e) => { e.preventDefault(); go('/explore'); }}><span class="long">Famous projects</span><span class="brief">Explore</span></a>
   {#if view.kind !== 'home'}
     <a class="another" href="/" onclick={goHome}>
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5" stroke-linecap="round"/></svg>
       Another repo
     </a>
   {/if}
+  </nav>
 </header>
 
 <main>
@@ -292,6 +303,7 @@
             <a href="/{ex}" onclick={(e) => { e.preventDefault(); link = `github.com/${ex}`; go(`/${ex}`); }}>{ex}</a>{i < EXAMPLES.length - 2 ? ', ' : i === EXAMPLES.length - 2 ? ' or ' : '.'}
           {/each}
           Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
+          Or <a href="/explore" onclick={(e) => { e.preventDefault(); go('/explore'); }}>browse famous projects</a>.
         </p>
         <form class="year" onsubmit={seeYear} novalidate>
           <label for="me">Your {RECAP_YEAR} on GitHub</label>
@@ -342,6 +354,8 @@
         </div>
       </section>
     {/if}
+  {:else if view.kind === 'gallery'}
+    <Gallery open={go} />
   {:else if view.kind === 'loading'}
     <section class="loading" aria-busy="true">
       <h1 class="repo">{view.ref.owner}/<b>{view.ref.name}</b></h1>
@@ -371,6 +385,11 @@
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
   .another { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunk); color: var(--muted); font-size: 14px; text-decoration: none; }
+  .nav { display: flex; align-items: center; gap: 14px; }
+  .explore { color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; }
+  .explore:hover, .explore[aria-current='page'] { color: var(--ink); }
+  .explore .long { display: none; }
+  @media (min-width: 520px) { .explore .long { display: inline; } .explore .brief { display: none; } }
   .another:hover { color: var(--ink); border-color: var(--muted); }
   main { max-width: 1240px; margin: 0 auto; padding: 22px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
 

@@ -4,7 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import { fly } from 'svelte/transition';
   import { profileFromPieces, type Profile, type ProfilePiece } from '../../shared/profile';
-  import { recap, recapLines } from '../../shared/recap';
+  import { languageShares, recap, recapLines } from '../../shared/recap';
   import { fmt, monthYear, rowAt } from '../../shared/chart';
   import { captionParts, clock, compact, durationFor, personCaptionAt, personCardUrl, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
@@ -20,6 +20,7 @@
   let year = $state<number | null>(untrack(() => (startYear !== null && full.years.some((y) => y.year === startYear) ? startYear : null)));
   const profile = $derived(year === null ? full : profileFromPieces(pieces, year));
   const summary = $derived(recap(profile));
+  const languages = $derived(languageShares(profile));
   function pickYear(y: number | null) {
     if (y === year) return;
     year = y;
@@ -28,6 +29,14 @@
     const url = y === null ? location.pathname : `${location.pathname}?year=${y}`;
     history.replaceState(null, '', url);
   }
+  // their own repos (not forks), for the cards each repo can have: the most starred, then the busiest
+  const ownRepos = $derived.by(() => {
+    const busy = new Map(full.committed.map((r) => [r.repo.toLowerCase(), r.commits]));
+    return full.repos
+      .filter((r) => !r.fork && (r.stars > 0 || busy.has(`${full.login}/${r.name}`.toLowerCase())))
+      .sort((a, b) => b.stars - a.stars || (busy.get(`${full.login}/${b.name}`.toLowerCase()) ?? 0) - (busy.get(`${full.login}/${a.name}`.toLowerCase()) ?? 0))
+      .slice(0, 6);
+  });
   /** "**12 commits** to x" as plain and bold parts */
   const strong = (line: string) => line.split('**').map((text, i) => ({ text, bold: i % 2 === 1 })).filter((p) => p.text);
 
@@ -125,6 +134,8 @@
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, w, h);
       untrack(() => s.draw(ctx, { x: 0, y: 0, w, h }, t, now, { theme: dark ? 'dark' : 'light', ending: progress >= 1, duration }));
+      // what the pointer is on, so a test can find it
+      if ((c.dataset.picked ?? '') !== (s.picked ?? '')) c.dataset.picked = s.picked ?? '';
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
@@ -135,13 +146,25 @@
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     progress = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
   }
+  // the picture reads out what is under the pointer; on the ticker a press or drag also moves the
+  // playhead, on the graph a tap picks a dot instead
+  function point(e: PointerEvent) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    stage.pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+  }
   function chartDown(e: PointerEvent) {
+    point(e);
+    if (view === 'graph') return;
     playing = false;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     scrubFromPointer(e);
   }
   function chartMove(e: PointerEvent) {
+    if (e.pointerType === 'mouse' || (e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) point(e);
     if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) scrubFromPointer(e);
+  }
+  function chartLeave(e: PointerEvent) {
+    if (e.pointerType === 'mouse') stage.pointer = null;
   }
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
@@ -200,7 +223,7 @@
       <button aria-pressed={view === 'ticker'} onclick={() => (view = 'ticker')}>Live ticker</button>
       <button aria-pressed={view === 'graph'} onclick={() => (view = 'graph')}>Graph</button>
     </div>
-    <div class="chart" bind:clientWidth={width} onpointerdown={chartDown} onpointermove={chartMove} role="presentation">
+    <div class="chart" class:graph={view === 'graph'} bind:clientWidth={width} onpointerdown={chartDown} onpointermove={chartMove} onpointerleave={chartLeave} role="presentation">
       <canvas bind:this={canvas} style="height: {height}px" aria-hidden="true"></canvas>
       <p class="vh">{view === 'ticker' ? 'Commits over time, stacked by repo.' : 'The repos as a graph around the person, grouped by organisation.'} The repo list beside it has the same numbers.</p>
     </div>
@@ -229,7 +252,20 @@
       {/each}
     </ol>
 
-{#if summary}
+    {#if languages.length}
+      <h2>Written in</h2>
+      <div class="langbar" aria-hidden="true">
+        {#each languages as l (l.name)}<span style="flex: {l.share}; background: {l.color ?? 'var(--other)'}"></span>{/each}
+      </div>
+      <ul class="langs">
+        {#each languages as l (l.name)}
+          <li><i style="background: {l.color ?? 'var(--other)'}"></i>{l.name}<span>{Math.round(l.share * 100)}%</span></li>
+        {/each}
+      </ul>
+      <p class="fine">From the repos with the most of {year ? 'this year’s' : 'their'} commits, each counted by its share of them.</p>
+    {/if}
+
+    {#if summary}
       <h2>{summary.year} in short</h2>
       <ul class="recap" data-testid="recap">
         {#each recapLines(summary) as line (line)}<li>{#each strong(line) as part, i (i)}{#if part.bold}<b>{part.text}</b>{:else}{part.text}{/if}{/each}</li>{/each}
@@ -261,6 +297,17 @@
         alt={year ? `${profile.login}’s ${year} on GitHub` : `${profile.login} on GitHub, year by year`}
         hints={{ ticker: 'commits over time', graph: 'your repos' }}
       />
+      {#if ownRepos.length}
+        <div class="each">
+          <strong>And one for each repo</strong>
+          <p>Every repo gets its own card too, showing how it grew, for its README or yours. Open one to get it:</p>
+          <ul>
+            {#each ownRepos as r (r.name)}
+              <li><a href="/{profile.login}/{r.name}">{r.name}</a>{#if r.stars}<span>{compact(r.stars)} {r.stars === 1 ? 'star' : 'stars'}</span>{/if}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       <span class="vh" role="status">{copied ? 'Link copied' : ''}</span>
     </div>
 
@@ -290,6 +337,19 @@
   .years button { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
   .years button:hover { border-color: var(--muted); }
   .years button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  .langbar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+  .langbar span { min-width: 2px; }
+  .langs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+  .langs li { display: flex; align-items: center; gap: 6px; }
+  .langs i { width: 10px; height: 10px; border-radius: 50%; }
+  .langs span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .fine { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .each { border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+  .each p { color: var(--muted); font-size: 14px; margin: 6px 0 8px; }
+  .each ul { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .each li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--hair); }
+  .each a { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .each li span { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
   .recap { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; font-size: 15px; }
   .recap li { padding: 8px 0; border-bottom: 1px solid var(--hair); text-wrap: pretty; }
   .recap li:first-child { font-size: 17px; padding-top: 0; }
@@ -298,6 +358,7 @@
   .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .views button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
   .chart { margin: 4px 0 0; touch-action: pan-y; cursor: ew-resize; user-select: none; }
+  .chart.graph { cursor: default; }
   .chart canvas { display: block; width: 100%; }
   .controls { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; margin-top: 8px; }
   .play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--ink); color: var(--surface); display: grid; place-items: center; cursor: pointer; }

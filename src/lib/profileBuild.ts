@@ -1,7 +1,7 @@
 import type { ApiError, StoreResponse } from '../../shared/api';
 import { decodeBundle, encodePieces } from '../../shared/bundle';
 import { decodePiece, type Signed } from '../../shared/pieces';
-import { profileFromPieces, type Profile, type ProfilePiece, type UserHeader } from '../../shared/profile';
+import { DETAIL_REPOS, profileFromPieces, type Profile, type ProfilePiece, type UserHeader } from '../../shared/profile';
 import { LoadError, type Api } from './build';
 
 export type ProfileProgress = { stage: 'start' } | { stage: 'years'; done: number; total: number } | { stage: 'save' };
@@ -47,6 +47,23 @@ function fromPieces(signed: Signed[]): { profile: Profile; pieces: ProfilePiece[
   return { profile: profileFromPieces(pieces), pieces };
 }
 
+/**
+ * What their busiest repos are made of, as a signed piece, or null when GitHub can't say right now: the
+ * replay works without it, it only adds folders to the graph and the languages.
+ */
+async function repoDetails(api: Api, login: string, profile: Profile): Promise<Signed | null> {
+  const list = profile.committed.slice(0, DETAIL_REPOS).map((r) => r.repo);
+  if (!list.length) return null;
+  try {
+    const res = await api(`/api/profile/${login}/repos?list=${list.map(encodeURIComponent).join(',')}`);
+    if (!res.ok) return null;
+    return ((await res.json()) as { piece: Signed }).piece;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    return null;
+  }
+}
+
 /** A person's public history: the saved copy when it's recent, otherwise read year by year and saved. */
 export async function loadProfile(
   login: string,
@@ -59,7 +76,13 @@ export async function loadProfile(
   if (first.ok && first.headers.get('x-replay-bundle') === '1') {
     const bundle = decodeBundle(await first.text());
     if (!bundle) throw new LoadError('upstream');
-    return { ...fromPieces(bundle.pieces), cached: true, stale: first.headers.get('x-replay-stale') === '1', saved: true };
+    let built = fromPieces(bundle.pieces);
+    // copies saved before repo details existed get them now, for this visit
+    if (!built.pieces.some((p) => p.kind === 'repos')) {
+      const extra = await repoDetails(api, built.profile.login, built.profile);
+      if (extra) built = fromPieces([...bundle.pieces, extra]);
+    }
+    return { ...built, cached: true, stale: first.headers.get('x-replay-stale') === '1', saved: true };
   }
   const start = await readJson<{ user: UserHeader; piece: Signed }>(first);
   const years = start.user.years;
@@ -80,6 +103,8 @@ export async function loadProfile(
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, years.length) }, worker));
 
+  const details = await repoDetails(api, start.user.login, fromPieces(signed).profile);
+  if (details) signed.push(details);
   const built = fromPieces(signed);
   progress({ stage: 'save' });
   let saved = false;
