@@ -59,7 +59,8 @@ export function subtitle(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'fork
   return parts;
 }
 
-export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'forks' | 'npm'> = { stars: 0 }): Promise<Uint8Array> {
+/** `after` follows the name in muted type (" in 2026" for a year in review). */
+export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'forks' | 'npm'> = { stars: 0 }, after = ''): Promise<Uint8Array> {
   const r = new Raster(OG_W, OG_H, C.surface, await loadGlyphs());
   // the names at the right end get the room the longest one needs, within reason; longer ones are cut short
   const words0 = wording(model);
@@ -116,7 +117,8 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
   }
 
   const ownerW = r.text(wording(model).prefix, 28 * S, 48 * S, 'b42', C.muted);
-  r.text(model.name, 28 * S + ownerW, 48 * S, 'b42', C.ink);
+  const nameW = r.text(model.name, 28 * S + ownerW, 48 * S, 'b42', C.ink);
+  if (after) r.text(after, 28 * S + ownerW + nameW, 48 * S, 'b42', C.muted);
   const last = model.rows[model.rows.length - 1];
   const words = wording(model);
   const countW = Math.max(r.measure(fmt(last.files), 'b42'), r.measure(`${words.unit} ${words.when} ${monthYear(last.at)}`, 'r26'));

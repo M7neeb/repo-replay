@@ -165,3 +165,38 @@ describe('a shared person link', () => {
     for (const path of ['/preview.png', '/robots.txt', '/api', '/assets']) expect(await (await apiFor(withPage(env))(path)).text(), path).toBe('static');
   });
 });
+
+describe('a year in review', () => {
+  const html = '<title>repo-replay</title><meta name="description" content=""><meta property="og:title" content=""><meta property="og:description" content=""><meta property="og:image" content=""><meta property="og:image:alt" content="">';
+  const withPage = (e: Env): Env => ({ ...e, ASSETS: { fetch: async () => new Response(html, { headers: { 'content-type': 'text/html' } }) } as unknown as Fetcher });
+  const meta = (doc: string, key: string) => new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)"`).exec(doc)?.[1];
+
+  it('gives a year’s link its recap and picture', async () => {
+    await loadProfile('ana', { api: apiFor(env) });
+    const doc = await (await apiFor(withPage(env))('/ana?year=2024')).text();
+    expect(doc).toContain('<title>ana in 2024 · repo-replay</title>');
+    expect(meta(doc, 'og:title')).toBe('Ana (ana): 2024 on GitHub');
+    expect(meta(doc, 'og:description')).toMatch(/^In 2024: 500 commits to 1 repo\. That's \d+ times as many as 2023\. Top repo: big, 500 commits\.$/);
+    const image = meta(doc, 'og:image')!.replace(/&amp;/g, '&');
+    expect(image).toMatch(/\/api\/og\/ana\.png\?year=2024&v=\d+$/);
+    const png = await apiFor(env)(new URL(image).pathname + new URL(image).search);
+    expect(png.headers.get('content-type')).toBe('image/png');
+    expect(png.headers.get('cache-control')).toBe('public, max-age=604800');
+  });
+
+  it('falls back to the whole history for a year with nothing in it', async () => {
+    await loadProfile('ana', { api: apiFor(env) });
+    const doc = await (await apiFor(withPage(env))('/ana?year=2011')).text();
+    expect(meta(doc, 'og:title')).toBe('Ana (ana) on GitHub, year by year');
+  });
+
+  it('draws a README card for one year, and says so when the year has nothing', async () => {
+    await loadProfile('ana', { api: apiFor(env) });
+    const year = await (await apiFor(env)('/api/card/ana.svg?year=2022')).text();
+    expect(year).toContain('commits by');
+    expect(year).not.toContain('>big<');
+    const all = await (await apiFor(env)('/api/card/ana.svg')).text();
+    expect(all).toContain('>big<');
+    expect(await (await apiFor(env)('/api/card/ana.svg?year=2011')).text()).toContain('No replay of this profile yet');
+  });
+});

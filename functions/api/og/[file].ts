@@ -5,7 +5,7 @@ import { isOwner } from '../../../shared/names';
 import { cardChart } from '../../../shared/profileModel';
 
 // The picture for a shared person link: /api/og/<login>.png. Links carry ?v=<when it was read>, so a
-// newer profile gets a new address and the picture can be kept for a week.
+// newer profile gets a new address and the picture can be kept for a week. ?year=2026 draws that year.
 
 export const onRequestGet: PagesFunction<Env> = async ({ params, request, env, waitUntil }) => {
   const file = String(params.file);
@@ -18,10 +18,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env, w
   if (hit) return hit;
 
   try {
-    const p = await savedProfile(env, login);
+    const y = Number(new URL(request.url).searchParams.get('year'));
+    const year = Number.isInteger(y) && y >= 2008 && y <= 2100 ? y : undefined;
+    const p = await savedProfile(env, login, year);
     if (!p || !p.committed.length) return site();
     const { model } = cardChart(p);
-    const png = await ogPng(model, { stars: p.stars });
+    const png = await ogPng(model, { stars: p.stars }, year ? ` in ${year}` : '');
     const versioned = new URL(request.url).searchParams.get('v') === String(p.years.at(-1)?.readAt ?? '');
     const res = new Response(png, {
       headers: {

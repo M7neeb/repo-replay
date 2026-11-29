@@ -2,6 +2,7 @@ import { fmt, monthYear } from '../shared/chart';
 import { decodeHeader, type Signed, type TreeHeader } from '../shared/pieces';
 import type { RepoInfo } from '../shared/replay';
 import type { Profile } from '../shared/profile';
+import { recap, recapLines } from '../shared/recap';
 
 // What a chat app or social site shows for a replay link: the page's title, description and picture,
 // written into the page's <head> on the server because link previews don't run the page's script.
@@ -70,12 +71,24 @@ export function withMeta(html: string, m: ShareMeta): string {
   return steps.reduce((doc, step) => step(doc), html);
 }
 
-/** A person's replay link: their name, what they did and their own picture. */
-export function profileMeta(p: Pick<Profile, 'login' | 'name' | 'totals' | 'committed' | 'years' | 'createdAt'>, t0: number, origin: string): ShareMeta {
+/** A person's replay link: their name, what they did and their own picture. One year reads as its recap. */
+export function profileMeta(p: Profile, t0: number, origin: string): ShareMeta {
   const who = p.name && p.name !== p.login ? `${p.name} (${p.login})` : p.login;
   const commits = `${fmt(p.totals.commits)} ${p.totals.commits === 1 ? 'commit' : 'commits'}`;
   const repos = `${fmt(p.committed.length)} ${p.committed.length === 1 ? 'repo' : 'repos'}`;
   const v = p.years.at(-1)?.readAt ?? 0;
+  const r = recap(p);
+  if (r) {
+    // the first lines of the recap, as one plain sentence each
+    const said = recapLines(r).slice(0, 3).map((l) => l.replace(/\*\*/g, '')).join('. ');
+    return {
+      title: `${p.login} in ${r.year} · repo-replay`,
+      ogTitle: `${who}: ${r.year} on GitHub`,
+      description: `${said}.`,
+      image: `${origin}/api/og/${encodeURIComponent(p.login)}.png?year=${r.year}&v=${v}`,
+      imageAlt: `Commits by ${p.login} in ${r.year}, by repo`,
+    };
+  }
   return {
     title: `${p.login} · repo-replay`,
     ogTitle: `${who} on GitHub, year by year`,

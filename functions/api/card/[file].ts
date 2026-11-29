@@ -29,7 +29,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env })
   const look = lookOf(o);
   const placeholder = () => svg(placeholderSvg(login, login, look, url.host, true), 600);
   try {
-    const profile = await savedProfile(env, login);
+    const profile = await savedProfile(env, login, o.year);
     if (!profile || !profile.committed.length) return placeholder();
     const chart = cardChart(profile);
     const graph = o.style === 'graph';

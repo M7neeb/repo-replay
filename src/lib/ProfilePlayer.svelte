@@ -3,15 +3,33 @@
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
   import { fly } from 'svelte/transition';
-  import type { Profile } from '../../shared/profile';
+  import { profileFromPieces, type Profile, type ProfilePiece } from '../../shared/profile';
+  import { recap, recapLines } from '../../shared/recap';
   import { fmt, monthYear, rowAt } from '../../shared/chart';
   import { captionParts, clock, compact, durationFor, personCaptionAt, personCardUrl, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
   import SaveVideo from './SaveVideo.svelte';
+  import type { VideoFormat } from './video';
   import { profileView } from './profileStage';
   import { Stage, type View } from './stage';
 
-  let { profile, note = '' }: { profile: Profile; note?: string } = $props();
+  let { full, pieces, year: startYear = null, note = '' }: { full: Profile; pieces: ProfilePiece[]; year?: number | null; note?: string } = $props();
+
+  // the whole history, or one year of it (the year in review)
+  const allYears = $derived(full.years.map((y) => y.year).sort((a, b) => b - a));
+  let year = $state<number | null>(untrack(() => (startYear !== null && full.years.some((y) => y.year === startYear) ? startYear : null)));
+  const profile = $derived(year === null ? full : profileFromPieces(pieces, year));
+  const summary = $derived(recap(profile));
+  function pickYear(y: number | null) {
+    if (y === year) return;
+    year = y;
+    progress = reduceMotion ? 1 : 0;
+    playing = !reduceMotion;
+    const url = y === null ? location.pathname : `${location.pathname}?year=${y}`;
+    history.replaceState(null, '', url);
+  }
+  /** "**12 commits** to x" as plain and bold parts */
+  const strong = (line: string) => line.split('**').map((text, i) => ({ text, bold: i % 2 === 1 })).filter((p) => p.text);
 
   const pv = $derived(profileView(profile));
   const model = $derived(pv.model);
@@ -55,7 +73,7 @@
       .slice(0, 8);
   });
   const years = $derived(Math.max(1, new Date(model.t1 * 1000).getUTCFullYear() - new Date(model.t0 * 1000).getUTCFullYear() + 1));
-  const busiestYear = $derived(profile.years.reduce((a, b) => (b.commits > a.commits ? b : a), profile.years[0]));
+  const busiestYear = $derived(full.years.reduce((a, b) => (b.commits > a.commits ? b : a), full.years[0]));
 
   let frame = 0;
   let last = 0;
@@ -127,7 +145,7 @@
   }
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
-  async function makeTheVideo(signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     const { makeVideo } = await import('./saveVideo');
     const repos = `${fmt(profile.committed.length)} ${profile.committed.length === 1 ? 'repo' : 'repos'}`;
     return makeVideo(model, profile.totals.commits, {
@@ -136,6 +154,8 @@
       view,
       about: repos,
       caption: (at) => personCaptionAt(model, at),
+      format,
+      recap: summary ? { title: `${profile.login}’s ${summary.year} on GitHub`, lines: recapLines(summary) } : undefined,
       signal,
       onProgress,
     });
@@ -160,6 +180,10 @@
       On GitHub since {monthYear(profile.createdAt)} · {fmt(profile.publicRepos)} public {profile.publicRepos === 1 ? 'repo' : 'repos'}
       · {compact(profile.stars)} {profile.stars === 1 ? 'star' : 'stars'} on them · {compact(profile.followers)} {profile.followers === 1 ? 'follower' : 'followers'}
     </p>
+    <div class="years" role="group" aria-label="Which years">
+      <button aria-pressed={year === null} onclick={() => pickYear(null)}>All years</button>
+      {#each allYears as y (y)}<button aria-pressed={year === y} onclick={() => pickYear(y)}>{y}</button>{/each}
+    </div>
     <div class="now">
       <span class="count" data-testid="count" data-value={row.files}>{fmt(counted.current)} {row.files === 1 ? 'commit' : 'commits'}</span>
       <span class="when" data-testid="when">by {monthYear(row.at)}</span>
@@ -205,18 +229,25 @@
       {/each}
     </ol>
 
-    <h2>In {years} {years === 1 ? 'year' : 'years'}</h2>
-    <dl class="totals">
-      <div><dt>commits</dt><dd>{fmt(profile.totals.commits)}</dd></div>
-      <div><dt>pull requests</dt><dd>{fmt(profile.totals.pullRequests)}</dd></div>
-      <div><dt>issues</dt><dd>{fmt(profile.totals.issues)}</dd></div>
-      <div><dt>reviews</dt><dd>{fmt(profile.totals.reviews)}</dd></div>
-      <div><dt>repos committed to</dt><dd>{fmt(profile.committed.length)}</dd></div>
-      {#if busiestYear}<div><dt>busiest year</dt><dd>{busiestYear.year}</dd></div>{/if}
-    </dl>
+{#if summary}
+      <h2>{summary.year} in short</h2>
+      <ul class="recap" data-testid="recap">
+        {#each recapLines(summary) as line (line)}<li>{#each strong(line) as part, i (i)}{#if part.bold}<b>{part.text}</b>{:else}{part.text}{/if}{/each}</li>{/each}
+      </ul>
+    {:else}
+      <h2>In {years} {years === 1 ? 'year' : 'years'}</h2>
+      <dl class="totals">
+        <div><dt>commits</dt><dd>{fmt(profile.totals.commits)}</dd></div>
+        <div><dt>pull requests</dt><dd>{fmt(profile.totals.pullRequests)}</dd></div>
+        <div><dt>issues</dt><dd>{fmt(profile.totals.issues)}</dd></div>
+        <div><dt>reviews</dt><dd>{fmt(profile.totals.reviews)}</dd></div>
+        <div><dt>repos committed to</dt><dd>{fmt(profile.committed.length)}</dd></div>
+        {#if busiestYear}<div><dt>busiest year</dt><dd>{busiestYear.year}</dd></div>{/if}
+      </dl>
+    {/if}
 
     <div class="actions">
-      <SaveVideo make={makeTheVideo} fileName="{profile.login}-replay.mp4" shareTitle="{profile.login} on GitHub, year by year" seconds={duration + 4} />
+      {#key year}<SaveVideo make={makeTheVideo} fileName="{profile.login}-{year ?? 'replay'}.mp4" shareTitle={year ? `${profile.login}’s ${year} on GitHub` : `${profile.login} on GitHub, year by year`} seconds={Math.ceil(duration + (summary ? 7.5 : 4))} />{/key}
       <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
         {copied ? 'Link copied' : 'Copy link'}
@@ -225,9 +256,9 @@
         heading="Put it on your profile"
         blurb="Paste this into the README of the repo named after you ({profile.login}/{profile.login}), and it shows on your GitHub profile. Pick a style; both follow GitHub’s light and dark mode."
         group="person-card-style"
-        card={(o) => personCardUrl(origin, profile.login, o)}
-        href="{origin}/{profile.login}"
-        alt="{profile.login} on GitHub, year by year"
+        card={(o) => personCardUrl(origin, profile.login, { ...o, year: year ?? undefined })}
+        href="{origin}/{profile.login}{year ? `?year=${year}` : ''}"
+        alt={year ? `${profile.login}’s ${year} on GitHub` : `${profile.login} on GitHub, year by year`}
         hints={{ ticker: 'commits over time', graph: 'your repos' }}
       />
       <span class="vh" role="status">{copied ? 'Link copied' : ''}</span>
@@ -254,6 +285,15 @@
   .caption { font-size: 22px; line-height: 1.3; font-weight: 500; margin: 10px 0 8px; max-width: 32ch; min-height: 2.6em; text-wrap: balance; }
   .said { display: inline-block; }
   .caption code { font: 600 0.9em ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+  .years { display: flex; gap: 6px; overflow-x: auto; margin: 14px -16px 0; padding: 2px 16px 4px; scrollbar-width: none; }
+  .years::-webkit-scrollbar { display: none; }
+  .years button { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+  .years button:hover { border-color: var(--muted); }
+  .years button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  .recap { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; font-size: 15px; }
+  .recap li { padding: 8px 0; border-bottom: 1px solid var(--hair); text-wrap: pretty; }
+  .recap li:first-child { font-size: 17px; padding-top: 0; }
+  .recap b { font-weight: 650; font-variant-numeric: tabular-nums; }
   .views { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); margin: 4px 0 10px; }
   .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .views button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }

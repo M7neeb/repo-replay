@@ -10,6 +10,7 @@
   import { captionAt, captionParts, cardUrl, clock, compact, durationFor, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
   import SaveVideo from './SaveVideo.svelte';
+  import type { VideoFormat } from './video';
   import { summarize } from './summary';
 
   // `example` is the copy on the home page: no side panel, and it starts when it scrolls into view
@@ -20,8 +21,9 @@
   const duration = $derived(durationFor(replay.repo.headAt - replay.repo.firstAt, replay.repo.commits));
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // people who ask for less motion get the finished chart and can press play themselves
-  let progress = $state(reduceMotion ? 1 : 0);
+  // people who ask for less motion get the finished chart and can press play themselves; so does the
+  // home page example until it is on screen
+  let progress = $state(reduceMotion || untrack(() => example) ? 1 : 0);
   let playing = $state(!reduceMotion && !untrack(() => example));
   let section: HTMLElement | undefined = $state();
 
@@ -30,7 +32,11 @@
     const seen = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         seen.disconnect();
-        if (progress === 0) playing = true;
+        // it waits on the finished chart, then plays from the start once someone scrolls to it
+        if (!playing && progress >= 1) {
+          progress = 0;
+          playing = true;
+        }
       }
     }, { threshold: 0.5 });
     seen.observe(section);
@@ -157,10 +163,10 @@
     if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) scrubFromPointer(e);
   }
 
-  async function makeTheVideo(signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     const { makeVideo } = await import('./saveVideo');
     const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
-    return makeVideo(model, replay.repo.commits, { theme: dark ? 'dark' : 'light', data: stageData(replay, model), view, signal, onProgress });
+    return makeVideo(model, replay.repo.commits, { theme: dark ? 'dark' : 'light', data: stageData(replay, model), view, format, signal, onProgress });
   }
 
   let copied = $state(false);

@@ -15,6 +15,8 @@ export interface CardOptions {
   /** leave the background out, so the card sits on the page's own colour */
   clear: boolean;
   border: boolean;
+  /** a person's card for one year rather than all of them */
+  year?: number;
 }
 
 export const DEFAULT_CARD: CardOptions = { style: 'ticker', dark: false, speed: 'normal', hide: [], clear: false, border: false };
@@ -25,6 +27,11 @@ export const LOOPS: Record<Exclude<CardSpeed, 'still'>, { loop: number; draw: nu
   normal: { loop: 12, draw: 8.5 },
   fast: { loop: 8, draw: 5.5 },
 };
+
+function yearOf(v: string | null): { year?: number } {
+  const y = Number(v);
+  return v && Number.isInteger(y) && y >= 2008 && y <= 2100 ? { year: y } : {};
+}
 
 export function readCardOptions(q: URLSearchParams): CardOptions {
   const speed = q.get('speed');
@@ -37,6 +44,7 @@ export function readCardOptions(q: URLSearchParams): CardOptions {
     hide: CARD_PARTS.filter((p) => hide.has(p)),
     clear: q.get('bg') === 'none',
     border: q.get('border') === '1',
+    ...yearOf(q.get('year')),
   };
 }
 
@@ -50,6 +58,7 @@ export function cardQuery(o: Partial<CardOptions>): string {
   if (hide.length) q.push(`hide=${hide.join(',')}`);
   if (o.clear) q.push('bg=none');
   if (o.border) q.push('border=1');
+  if (o.year) q.push(`year=${o.year}`);
   return q.length ? `?${q.join('&')}` : '';
 }
 

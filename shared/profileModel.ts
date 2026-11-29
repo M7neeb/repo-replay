@@ -1,5 +1,5 @@
 import { SERIES_MAX, type ChartModel, type ChartRow, type LightSnapshot } from './chart';
-import { WEEK, type Profile } from './profile';
+import { WEEK, yearStart, type Profile } from './profile';
 import type { Moment } from './replay';
 
 // A person's replay as a chart model: commits instead of files, repos instead of folders. The page, the
@@ -21,9 +21,15 @@ export function profileMoments(p: Profile, names: string[], t0: number, t1: numb
   const own = new Map(p.repos.map((r) => [`${p.login}/${r.name}`.toLowerCase(), r]));
   const cand: (Moment & { pri: number })[] = [];
   const firstIdx = p.committed.reduce((best, r, i) => (r.first < p.committed[best].first ? i : best), 0);
-  cand.push({ at: p.committed[firstIdx].first, kind: 'first-commit', data: {}, caption: `First public commit, to \`${names[firstIdx]}\``, label: 'First commit', pri: 0 });
+  // one year of a history starts with that year's first commit, not the person's first ever
+  cand.push(p.year === undefined
+    ? { at: p.committed[firstIdx].first, kind: 'first-commit', data: {}, caption: `First public commit, to \`${names[firstIdx]}\``, label: 'First commit', pri: 0 }
+    : { at: p.committed[firstIdx].first, kind: 'first-commit', data: {}, caption: `First commit of ${p.year}, to \`${names[firstIdx]}\``, label: `${p.year} starts`, pri: 0 });
   p.committed.forEach((r, i) => {
     if (i === firstIdx || r.commits < total * 0.03) return;
+    // in one year, a repo worked on before that year is no news
+    const first = p.everFirst?.[r.repo] ?? r.first;
+    if (first < r.first - 7 * DAY) return;
     const mine = own.get(r.repo.toLowerCase());
     const started = mine && mine.createdAt >= r.first - 14 * DAY;
     cand.push({ at: r.first, kind: 'repo', data: { repo: r.repo }, caption: started ? `Starts \`${names[i]}\`` : `First commit to \`${names[i]}\``, label: `${started ? 'Starts' : 'Joins'} ${names[i]}`, pri: 2 });
@@ -73,7 +79,9 @@ export function profileChart(p: Profile, everyWeeks = 1): ProfileChart {
   const names = shortNames(p.committed.map((r) => r.repo));
   const firstWeek = Math.max(0, p.weeks.findIndex((n) => n > 0));
   const t0 = p.week0 + firstWeek * WEEK;
-  const t1 = Math.max(p.years.at(-1)?.readAt ?? t0 + WEEK, t0 + WEEK);
+  const lastYear = p.years.at(-1);
+  // a year that is over ends on 31 December, however long ago it was read
+  const t1 = Math.max(lastYear ? Math.min(lastYear.readAt, yearStart(lastYear.year + 1)) : t0 + WEEK, t0 + WEEK);
   const top = Math.min(SERIES_MAX, p.committed.length);
   const series = names.slice(0, top);
   const rows: ChartRow[] = [{ at: t0, files: 0, v: new Array(top + 1).fill(0) }];

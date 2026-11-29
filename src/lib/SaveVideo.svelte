@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { clock } from './playback';
+  import type { VideoFormat } from './video';
 
   // The "Save video" button and what follows it: progress with a cancel, then save or share, or why it failed.
 
@@ -11,7 +12,7 @@
     seconds,
   }: {
     /** makes the MP4, reporting progress, until the signal stops it */
-    make: (signal: AbortSignal, onProgress: (done: number, total: number) => void) => Promise<Blob>;
+    make: (format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) => Promise<Blob>;
     fileName: string;
     shareTitle: string;
     /** how long the video lasts */
@@ -25,6 +26,8 @@
     | { kind: 'failed'; message: string };
   let video = $state<VideoState>({ kind: 'idle' });
   let stopper: AbortController | null = null;
+  let format = $state<VideoFormat>('square');
+  const name = $derived(format === 'tall' ? fileName.replace(/\.mp4$/, '-tall.mp4') : fileName);
 
   async function start() {
     stopper?.abort();
@@ -32,11 +35,11 @@
     stopper = stop;
     video = { kind: 'making', share: 0 };
     try {
-      const blob = await make(stop.signal, (done, total) => {
+      const blob = await make(format, stop.signal, (done, total) => {
         if (stopper === stop) video = { kind: 'making', share: done / total };
       });
       if (stopper !== stop) return;
-      const file = new File([blob], fileName, { type: 'video/mp4' });
+      const file = new File([blob], name, { type: 'video/mp4' });
       video = { kind: 'ready', file, url: URL.createObjectURL(file) };
     } catch (err) {
       if (stopper !== stop || (err as Error).name === 'AbortError') return;
@@ -77,6 +80,10 @@
 
 <div class="video" aria-live="polite">
   {#if video.kind === 'idle'}
+    <div class="shape" role="radiogroup" aria-label="Video shape">
+      <label><input type="radio" name="video-shape" value="square" bind:group={format} /><span><i class="sq" aria-hidden="true"></i>Square</span></label>
+      <label><input type="radio" name="video-shape" value="tall" bind:group={format} /><span><i class="tl" aria-hidden="true"></i>Tall, for Reels and TikTok</span></label>
+    </div>
     <button class="btn primary" onclick={start}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11"/></svg>
       Save video
@@ -91,7 +98,7 @@
     {#if canShareFile(video.file)}
       <button class="btn primary" onclick={() => video.kind === 'ready' && share(video.file)}>Save or share the video</button>
     {:else}
-      <a class="btn primary" href={video.url} download={fileName}>Download the video</a>
+      <a class="btn primary" href={video.url} download={name}>Download the video</a>
     {/if}
     <p class="vnote">MP4, {megabytes(video.file.size)}, {clock(seconds)} long. <button class="link" onclick={reset}>Start over</button></p>
   {:else}
@@ -102,6 +109,15 @@
 
 <style>
   .video { display: grid; gap: 8px; }
+  .shape { display: grid; grid-template-columns: auto 1fr; gap: 3px; padding: 3px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); }
+  .shape label { position: relative; }
+  .shape input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .shape span { display: flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .shape input:checked + span { background: var(--ink); color: var(--surface); }
+  .shape input:focus-visible + span { outline: 2px solid var(--s1); outline-offset: 2px; }
+  .shape i { display: block; border: 1.6px solid currentColor; border-radius: 2px; }
+  .sq { width: 12px; height: 12px; }
+  .tl { width: 9px; height: 15px; }
   .btn { height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
   .btn.small { height: 34px; padding: 0 14px; font-size: 14px; }

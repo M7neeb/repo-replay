@@ -16,7 +16,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env, n
   const origin = new URL(request.url).origin;
   let meta: ShareMeta = unbuiltProfileMeta(login, origin);
   try {
-    const p = await savedProfile(env, login);
+    const y = Number(new URL(request.url).searchParams.get('year'));
+    const year = Number.isInteger(y) && y >= 2008 && y <= 2100 ? y : undefined;
+    // a year the person has no work in falls back to the whole history, as the page does
+    const p = (year !== undefined && (await savedProfile(env, login, year))) || (await savedProfile(env, login));
     if (p && p.committed.length) {
       const first = Math.max(0, p.weeks.findIndex((n) => n > 0));
       meta = profileMeta(p, p.week0 + first * WEEK, origin);

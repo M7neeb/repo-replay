@@ -259,6 +259,52 @@ test('a profile link replays what the person did, year by year', async ({ page }
   await expect(line).toContainText('/api/card/ana.svg?style=graph&amp;theme=dark');
 });
 
+test('a person’s year in review: pick a year, get its replay and recap, and a link that opens it', async ({ page }) => {
+  const weeks = (n: number, every: number) => Array.from({ length: 52 }, (_, i) => (i % every === 0 ? n : 0));
+  await serveProfile(page, 'ana', [
+    { year: 2025, repos: [['ana/notes', weeks(1, 4)], ['acme/widget', weeks(5, 3)]] },
+    { year: 2026, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
+  ]);
+  await page.goto('/ana');
+  await expect(page.getByTestId('recap')).toHaveCount(0);
+  await page.getByRole('button', { name: '2025', exact: true }).click();
+  await expect(page).toHaveURL(/\/ana\?year=2025$/);
+  await expect(page.getByRole('button', { name: '2025', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const recap = page.getByTestId('recap');
+  // 13 weeks of 1 to notes, 18 of 5 to widget
+  await expect(recap).toContainText('In 2025: 103 commits to 2 repos');
+  await expect(recap).toContainText('Top repo: widget, 90 commits');
+  await page.getByRole('button', { name: 'Pause' }).click().catch(() => {});
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  await expect(page.getByTestId('count')).toHaveAttribute('data-value', '103');
+  // the README line and the video are for that year too
+  await expect(page.locator('.snippet')).toContainText('/api/card/ana.svg?theme=dark&amp;year=2025');
+  // the link opens straight on the year
+  await page.reload();
+  await expect(page.getByTestId('recap')).toContainText('In 2025');
+  await page.getByRole('button', { name: 'All years' }).click();
+  await expect(page).toHaveURL(/\/ana$/);
+  await expect(page.getByTestId('recap')).toHaveCount(0);
+});
+
+test('the home page takes a name straight to that person’s year', async ({ page }) => {
+  const weeks = (n: number, every: number) => Array.from({ length: 52 }, (_, i) => (i % every === 0 ? n : 0));
+  const year = new Date().getUTCMonth() === 0 ? new Date().getUTCFullYear() - 1 : new Date().getUTCFullYear();
+  await serveProfile(page, 'ana', [
+    { year: year - 1, repos: [['ana/notes', weeks(1, 4)]] },
+    { year, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
+  ]);
+  await page.goto('/');
+  const box = page.getByLabel(`Your ${year} on GitHub`);
+  await box.fill('not a name!');
+  await page.getByRole('button', { name: `See my ${year}` }).click();
+  await expect(page.getByRole('alert')).toContainText('isn’t a GitHub name');
+  await box.fill('@ana');
+  await page.getByRole('button', { name: `See my ${year}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/ana\\?year=${year}$`));
+  await expect(page.getByTestId('recap')).toContainText(String(year));
+});
+
 test('save video makes an MP4 of a person’s replay too', async ({ page }) => {
   test.setTimeout(180_000);
   const weeks = (n: number, every: number) => Array.from({ length: 52 }, (_, i) => (i % every === 0 ? n : 0));
@@ -267,7 +313,9 @@ test('save video makes an MP4 of a person’s replay too', async ({ page }) => {
     { year: 2025, repos: [['ana/notes', weeks(1, 4)], ['acme/widget', weeks(5, 3)]] },
     { year: 2026, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
   ]);
-  await page.goto('/ana');
+  await page.goto('/ana?year=2026');
+  // a tall one, for Reels and TikTok, ending on the year's recap
+  await page.getByRole('radio', { name: 'Tall, for Reels and TikTok' }).check();
   await page.getByRole('button', { name: 'Save video' }).click();
   await expect(page.getByText(/Making the video… \d+%/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download the video' }).or(page.getByRole('button', { name: 'Save or share the video' }))).toBeVisible({ timeout: 170_000 });
@@ -280,7 +328,7 @@ test('save video makes an MP4 of a person’s replay too', async ({ page }) => {
   expect(await blocked(page)).toEqual([]);
   if (head) {
     expect(head.box).toBe('ftyp');
-    expect(head.name).toBe('ana-replay.mp4');
+    expect(head.name).toBe('ana-2026-tall.mp4');
   }
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.getByRole('button', { name: 'Save video' })).toBeVisible();

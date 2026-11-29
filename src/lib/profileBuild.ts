@@ -1,13 +1,15 @@
 import type { ApiError, StoreResponse } from '../../shared/api';
 import { decodeBundle, encodePieces } from '../../shared/bundle';
 import { decodePiece, type Signed } from '../../shared/pieces';
-import { assembleProfile, type Profile, type UserHeader, type YearData, type YearHeader } from '../../shared/profile';
+import { profileFromPieces, type Profile, type ProfilePiece, type UserHeader } from '../../shared/profile';
 import { LoadError, type Api } from './build';
 
 export type ProfileProgress = { stage: 'start' } | { stage: 'years'; done: number; total: number } | { stage: 'save' };
 
 export interface LoadedProfile {
   profile: Profile;
+  /** what it was put together from, so any one year can be cut out of it */
+  pieces: ProfilePiece[];
   cached: boolean;
   /** a saved copy shown because GitHub was busy */
   stale: boolean;
@@ -39,11 +41,10 @@ async function send(api: Api, path: string, init?: RequestInit): Promise<Respons
   }
 }
 
-function fromPieces(signed: Signed[]): Profile {
-  const pieces = signed.map((s) => decodePiece(s.body) as unknown as UserHeader | (YearHeader & YearData));
-  const user = pieces.find((p): p is UserHeader => p.kind === 'user');
-  if (!user) throw new LoadError('upstream');
-  return assembleProfile(user, pieces.filter((p): p is YearHeader & YearData => p.kind === 'year'));
+function fromPieces(signed: Signed[]): { profile: Profile; pieces: ProfilePiece[] } {
+  const pieces = signed.map((s) => decodePiece(s.body) as unknown as ProfilePiece);
+  if (!pieces.some((p) => p.kind === 'user')) throw new LoadError('upstream');
+  return { profile: profileFromPieces(pieces), pieces };
 }
 
 /** A person's public history: the saved copy when it's recent, otherwise read year by year and saved. */
@@ -58,7 +59,7 @@ export async function loadProfile(
   if (first.ok && first.headers.get('x-replay-bundle') === '1') {
     const bundle = decodeBundle(await first.text());
     if (!bundle) throw new LoadError('upstream');
-    return { profile: fromPieces(bundle.pieces), cached: true, stale: first.headers.get('x-replay-stale') === '1', saved: true };
+    return { ...fromPieces(bundle.pieces), cached: true, stale: first.headers.get('x-replay-stale') === '1', saved: true };
   }
   const start = await readJson<{ user: UserHeader; piece: Signed }>(first);
   const years = start.user.years;
@@ -79,7 +80,7 @@ export async function loadProfile(
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, years.length) }, worker));
 
-  const profile = fromPieces(signed);
+  const built = fromPieces(signed);
   progress({ stage: 'save' });
   let saved = false;
   try {
@@ -88,5 +89,5 @@ export async function loadProfile(
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
   }
-  return { profile, cached: false, stale: false, saved };
+  return { ...built, cached: false, stale: false, saved };
 }

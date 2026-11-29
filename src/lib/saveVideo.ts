@@ -1,7 +1,7 @@
 import type { ChartModel, ThemeName } from '../../shared/chart';
 import { Stage, type StageData, type View } from './stage';
 import { durationFor } from './playback';
-import { drawFrame, VIDEO_SIZE } from './video';
+import { drawFrame, FORMATS, RECAP_AFTER, type VideoFormat } from './video';
 
 // Save video: every frame is drawn on a canvas and encoded as H.264 in an MP4 by the browser itself
 // (WebCodecs), so nothing is uploaded and it works offline once the replay is open. H.264 in MP4 is what
@@ -17,32 +17,39 @@ export class VideoUnsupported extends Error {
   override name = 'VideoUnsupported';
 }
 
+/** Seconds a year's recap stays up once it has come in. */
+const RECAP_HOLD = 5;
+
 /** Which frame shows which point of the replay: still at the start, moving, then held at the end. */
 export function progressAtFrame(frame: number, duration: number): number {
   return Math.min(1, Math.max(0, (frame / FPS - LEAD) / duration));
 }
 
-export function frameCount(duration: number): number {
-  return Math.ceil((LEAD + duration + HOLD) * FPS);
+export function frameCount(duration: number, recap = false): number {
+  return Math.ceil((LEAD + duration + (recap ? RECAP_AFTER + RECAP_HOLD : HOLD)) * FPS);
 }
 
-export async function canSaveVideo(): Promise<boolean> {
+/** How long a video lasts, for the note under it. */
+export const videoSeconds = (duration: number, recap = false) => frameCount(duration, recap) / FPS;
+
+export async function canSaveVideo(format: VideoFormat = 'square'): Promise<boolean> {
   if (typeof VideoEncoder === 'undefined') return false;
   const { canEncodeVideo } = await import('mediabunny');
-  return canEncodeVideo('avc', { width: VIDEO_SIZE, height: VIDEO_SIZE, bitrate: BITRATE });
+  return canEncodeVideo('avc', { width: FORMATS[format].w, height: FORMATS[format].h, bitrate: BITRATE });
 }
 
 export async function makeVideo(
   model: ChartModel,
   commits: number,
-  opts: { theme: ThemeName; data: StageData; view: View; about?: string; caption?: (t: number) => string; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+  opts: { theme: ThemeName; data: StageData; view: View; format?: VideoFormat; about?: string; caption?: (t: number) => string; recap?: { title: string; lines: string[] }; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
 ): Promise<Blob> {
-  if (!(await canSaveVideo())) throw new VideoUnsupported();
+  const format = opts.format ?? 'square';
+  if (!(await canSaveVideo(format))) throw new VideoUnsupported();
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output } = await import('mediabunny');
 
   const canvas = document.createElement('canvas');
-  canvas.width = VIDEO_SIZE;
-  canvas.height = VIDEO_SIZE;
+  canvas.width = FORMATS[format].w;
+  canvas.height = FORMATS[format].h;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new VideoUnsupported();
 
@@ -54,12 +61,12 @@ export async function makeVideo(
   const duration = durationFor(model.t1 - model.t0, commits);
   const stage = new Stage(opts.data);
   stage.view = opts.view;
-  const frame = { model, stage, commits, theme: opts.theme, duration, about: opts.about, caption: opts.caption };
-  const total = frameCount(duration);
+  const frame = { model, stage, commits, theme: opts.theme, duration, about: opts.about, caption: opts.caption, format, recap: opts.recap };
+  const total = frameCount(duration, !!opts.recap);
   try {
     for (let i = 0; i < total; i++) {
       opts.signal?.throwIfAborted();
-      drawFrame(ctx, frame, progressAtFrame(i, duration), (i * 1000) / FPS);
+      drawFrame(ctx, frame, progressAtFrame(i, duration), (i * 1000) / FPS, Math.max(0, i / FPS - LEAD - duration));
       await source.add(i / FPS, 1 / FPS);
       if (i % 10 === 0) opts.onProgress?.(i, total);
     }

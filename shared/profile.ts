@@ -80,6 +80,12 @@ export interface Profile {
    * counts them again; the replay shows them once, under the repo they copy.
    */
   copies: { repo: string; of: string; commits: number }[];
+  /** set when this is one year of the person's history rather than all of it */
+  year?: number;
+  /** for one year: when each repo got its first commit ever, so the year can tell new repos from old */
+  everFirst?: Record<string, number>;
+  /** for one year: the commits GitHub counted the year before, when that year is known */
+  previousCommits?: number;
   /** commits per week from week0, all repos together */
   weeks: number[];
   week0: number;
@@ -101,7 +107,9 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
   const sorted = [...years].sort((a, b) => a.year - b.year);
   const first = sorted[0]?.year ?? new Date(user.readAt * 1000).getUTCFullYear();
   const week0 = yearStart(first);
-  const last = Math.max(user.readAt, week0 + WEEK);
+  // up to when it was read, or to the end of the last year for a year that is over
+  const lastYear = sorted.at(-1)?.year ?? first;
+  const last = Math.max(Math.min(user.readAt, yearStart(lastYear + 1)), week0 + WEEK);
   const count = Math.ceil((last - week0) / WEEK);
   const weeks = new Array<number>(count).fill(0);
   const repoIndex = new Map<string, number>();
@@ -175,4 +183,26 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
       unplaced: sum((y) => y.unplaced),
     },
   };
+}
+
+export type ProfilePiece = UserHeader | (YearHeader & YearData);
+
+/**
+ * The profile from its pieces: all of it, or one year of it. A year knows when each of its repos got its
+ * first commit ever and how many commits the year before had, which its recap compares against.
+ */
+export function profileFromPieces(pieces: ProfilePiece[], year?: number): Profile {
+  const user = pieces.find((p): p is UserHeader => p.kind === 'user');
+  if (!user) throw new ProfileError('no user');
+  const years = pieces.filter((p): p is YearHeader & YearData => p.kind === 'year');
+  const all = assembleProfile(user, years);
+  if (year === undefined) return all;
+  const one = years.find((y) => y.year === year);
+  if (!one) throw new ProfileError('year out of place');
+  const p = assembleProfile({ ...user, years: [year] }, [one]);
+  p.year = year;
+  p.everFirst = Object.fromEntries(all.committed.map((r) => [r.repo, r.first]));
+  const before = years.find((y) => y.year === year - 1);
+  if (before) p.previousCommits = before.commits;
+  return p;
 }

@@ -201,8 +201,10 @@ export class Stage {
     return s < 5 * DAY ? `${dayMonth(t)}, ${hourOf(t)}` : s < 120 * DAY ? dayMonth(t) : monthYear(t);
   }
 
+  /** What marks a point in time: the day for a few months of history, the month within about a year, else the year. */
   private markOf(t: number) {
-    return this.span() < 120 * DAY ? dayMonth(t) : yearOf(t);
+    const span = this.span();
+    return span < 120 * DAY ? dayMonth(t) : span < 400 * DAY ? MONTHS[new Date(t * 1000).getUTCMonth()] : yearOf(t);
   }
 
   private text(ctx: Ctx, s: string, x: number, y: number, size: number, weight: number, color: string, align: CanvasTextAlign = 'left'): number {

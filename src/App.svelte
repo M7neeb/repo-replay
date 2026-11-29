@@ -20,6 +20,20 @@
 
   const EXAMPLES = ['sveltejs/svelte', 'torvalds/linux', 'M7neeb/repo-replay'];
   const PERSON = 'M7neeb';
+  // the year a recap is about: this one, except in January, when last year has only just ended
+  const RECAP_YEAR = new Date().getUTCMonth() === 0 ? new Date().getUTCFullYear() - 1 : new Date().getUTCFullYear();
+  let me = $state('');
+  let meError = $state('');
+  function seeYear(e: SubmitEvent) {
+    e.preventDefault();
+    const login = parseProfileUrl(me.trim().startsWith('@') || me.includes('github.com') ? me : `@${me.trim()}`);
+    if (!login) {
+      meError = 'That isn’t a GitHub name. It’s the part after github.com/ on your profile.';
+      return;
+    }
+    meError = '';
+    go(`/${login}?year=${RECAP_YEAR}`);
+  }
   // the replay already playing on the home page; only a saved copy is used, so it costs no GitHub calls
   const SHOWCASE = { owner: 'sveltejs', name: 'svelte' };
 
@@ -47,6 +61,12 @@
     return parts.length === 1 && isOwner(parts[0]) && !SITE_PATHS.has(parts[0].toLowerCase()) ? parts[0] : null;
   }
 
+  /** ?year=2026 on a person's link opens that year */
+  function yearFromUrl(): number | null {
+    const y = Number(new URLSearchParams(location.search).get('year'));
+    return Number.isInteger(y) && y >= 2008 && y <= 2100 ? y : null;
+  }
+
   async function openPerson(login: string) {
     controller?.abort();
     const mine = new AbortController();
@@ -65,7 +85,7 @@
       const actual = loaded.profile.login;
       view = { kind: 'person', login: actual, loaded, seconds: (performance.now() - started) / 1000 };
       document.title = `${actual} · repo-replay`;
-      if (location.pathname !== `/${actual}`) history.replaceState(null, '', `/${actual}`);
+      if (location.pathname !== `/${actual}`) history.replaceState(null, '', `/${actual}${location.search}`);
     } catch (err) {
       if (controller !== mine || (err as Error).name === 'AbortError') return;
       view = { kind: 'person-failed', login, error: err instanceof LoadError ? err : new LoadError('upstream') };
@@ -228,7 +248,7 @@
     <section class="home">
       {#if view.kind === 'home'}
         <h1>See how any GitHub project grew.</h1>
-        <p class="lede">Paste a link to a public repo, or to someone’s GitHub profile. You get a short replay of how it grew, from the first commit to today, with the big moments marked.</p>
+        <p class="lede">Paste a public repo or someone’s GitHub profile and watch it grow, from the first commit to today, with the big moments marked.</p>
       {/if}
 
       <form onsubmit={submit} novalidate>
@@ -273,6 +293,26 @@
           {/each}
           Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
         </p>
+        <form class="year" onsubmit={seeYear} novalidate>
+          <label for="me">Your {RECAP_YEAR} on GitHub</label>
+          <p class="sub">Your commits, top repos, busiest month and longest run, played back as a replay you can share or save as a video for Reels and TikTok.</p>
+          <div class="row">
+            <input
+              id="me"
+              name="me"
+              type="text"
+              autocomplete="username"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="your GitHub name"
+              bind:value={me}
+              aria-invalid={meError ? 'true' : undefined}
+              aria-describedby={meError ? 'me-error' : undefined}
+            />
+            <button type="submit">See my {RECAP_YEAR}</button>
+          </div>
+          {#if meError}<p id="me-error" class="error" role="alert">{meError}</p>{/if}
+        </form>
       {/if}
     </section>
     {#if view.kind === 'home' && showcase}
@@ -280,6 +320,26 @@
         <p class="label" id="showcase-label">Example</p>
         <Player replay={showcase} example />
         <a class="full" href="/{SHOWCASE.owner}/{SHOWCASE.name}" onclick={(e) => { e.preventDefault(); link = `github.com/${SHOWCASE.owner}/${SHOWCASE.name}`; go(`/${SHOWCASE.owner}/${SHOWCASE.name}`); }}>Open the full replay</a>
+      </section>
+      <section class="takeaway" aria-labelledby="takeaway-title">
+        <h2 id="takeaway-title">Then put it on GitHub</h2>
+        <p class="lede small">Every replay comes with a card for your README. It plays on GitHub, follows its light and dark mode and catches up by itself.</p>
+        <div class="cards">
+          <figure>
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/api/card/{SHOWCASE.owner}/{SHOWCASE.name}.svg?theme=dark" />
+              <img src="/api/card/{SHOWCASE.owner}/{SHOWCASE.name}.svg" alt="The README card for {SHOWCASE.owner}/{SHOWCASE.name}: files over time, drawing itself in" width="800" height="400" loading="lazy" />
+            </picture>
+            <figcaption>In a project’s README</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/api/card/{PERSON}.svg?style=graph&theme=dark" />
+              <img src="/api/card/{PERSON}.svg?style=graph" alt="The profile card for {PERSON}: their repos as a graph, growing" width="800" height="400" loading="lazy" />
+            </picture>
+            <figcaption>On a profile, in the graph style</figcaption>
+          </figure>
+        </div>
       </section>
     {/if}
   {:else if view.kind === 'loading'}
@@ -298,7 +358,7 @@
     </section>
   {:else if view.kind === 'person'}
     {#key `${view.login}@${view.loaded.profile.years.at(-1)?.readAt}`}
-      <ProfilePlayer profile={view.loaded.profile} note={view.loaded.stale ? 'GitHub is busy, so this is the last saved copy.' : view.loaded.cached ? '' : `Built in ${view.seconds.toFixed(1)} s${view.loaded.saved ? ' and saved' : ''}.`} />
+      <ProfilePlayer full={view.loaded.profile} pieces={view.loaded.pieces} year={yearFromUrl()} note={view.loaded.stale ? 'GitHub is busy, so this is the last saved copy.' : view.loaded.cached ? '' : `Built in ${view.seconds.toFixed(1)} s${view.loaded.saved ? ' and saved' : ''}.`} />
     {/key}
   {:else if view.kind === 'done'}
     {#key `${view.ref.owner}/${view.ref.name}@${view.loaded.replay.repo.head}`}
@@ -330,6 +390,16 @@
   .problem strong { display: block; margin-bottom: 2px; overflow-wrap: anywhere; }
   .problem p { margin: 0; }
 
+  .year { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .year label { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 15px; margin: 0 0 14px; max-width: 34em; }
+  .takeaway { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 960px; }
+  .takeaway h2 { font-size: 24px; letter-spacing: -0.015em; margin: 0 0 6px; }
+  .lede.small { font-size: 16px; margin-bottom: 18px; }
+  .cards { display: grid; gap: 20px; }
+  .cards figure { margin: 0; }
+  .cards img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .cards figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
   .showcase { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 960px; }
   .label { margin: 0 0 14px; color: var(--muted); font-size: 14px; font-weight: 600; }
   .full { display: inline-block; margin-top: 14px; color: var(--ink); font-size: 15px; font-weight: 600; }
@@ -346,5 +416,6 @@
     .top { padding: 10px 32px; }
     main { padding: 32px 40px 56px; }
     h1 { font-size: 48px; }
+    .cards { grid-template-columns: 1fr 1fr; }
   }
 </style>

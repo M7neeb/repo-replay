@@ -6,6 +6,18 @@ import { captionAt, captionParts } from './playback';
 // (live ticker or graph) under the repo's name, count and caption.
 
 export const VIDEO_SIZE = 1080;
+
+/**
+ * Square for chats and X; tall (9:16) for Reels, TikTok and Shorts. On a tall video those apps lay their own
+ * buttons over the top and bottom, so the replay sits in the middle and the margins hold only the site's name.
+ */
+export const FORMATS = {
+  square: { w: 1080, h: 1080, top: 0, bottom: 28 },
+  tall: { w: 1080, h: 1920, top: 250, bottom: 420 },
+} as const;
+export type VideoFormat = keyof typeof FORMATS;
+/** Seconds the finished replay holds before a year's recap takes over the frame. */
+export const RECAP_AFTER = 1.5;
 const S = 2;
 const PAD = 72;
 const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif`;
@@ -25,6 +37,9 @@ export interface Frame {
   about?: string;
   /** the caption at a time; a repo's milestones and folders when left out */
   caption?: (t: number) => string;
+  format?: VideoFormat;
+  /** for a year in review: its heading and recap lines (numbers marked with **), shown at the end */
+  recap?: { title: string; lines: string[] };
 }
 
 /** The text in at most `size` px, smaller if it would not fit `width`. */
@@ -34,8 +49,31 @@ function fitFont(ctx: Ctx, text: string, weight: number, size: number, width: nu
   return w > width ? Math.floor((size * width) / w) : size;
 }
 
-/** Draws the replay as it stands at `progress` (0 to 1); `now` is the frame's time in ms. Frames go in order. */
-export function drawFrame(ctx: Ctx, f: Frame, progress: number, now: number) {
+/**
+ * Draws the replay as it stands at `progress` (0 to 1); `now` is the frame's time in ms and `after` the
+ * seconds since the replay finished (0 until then). Frames go in order.
+ */
+export function drawFrame(ctx: Ctx, f: Frame, progress: number, now: number, after = 0) {
+  const box = FORMATS[f.format ?? 'square'];
+  const th = THEMES[f.theme];
+  ctx.fillStyle = th.surface;
+  ctx.fillRect(0, 0, box.w, box.h);
+  ctx.save();
+  ctx.translate(0, box.top);
+  drawReplay(ctx, f, progress, now, box.h - box.top - box.bottom);
+  ctx.restore();
+  if (box.top) {
+    // the tall video's bottom margin carries the site's address, where the apps leave room for a caption
+    ctx.font = `600 34px ${FONT}`;
+    ctx.fillStyle = th.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText('repo-replay.pages.dev', box.w / 2, box.h - box.bottom + 120);
+    ctx.textAlign = 'left';
+  }
+  if (f.recap && after > RECAP_AFTER) drawRecap(ctx, f, after - RECAP_AFTER);
+}
+
+function drawReplay(ctx: Ctx, f: Frame, progress: number, now: number, height: number) {
   const { model } = f;
   const th = THEMES[f.theme];
   const p = Math.min(1, Math.max(0, progress));
@@ -43,8 +81,6 @@ export function drawFrame(ctx: Ctx, f: Frame, progress: number, now: number) {
   const row = rowAt(model, t);
   const W = VIDEO_SIZE;
 
-  ctx.fillStyle = th.surface;
-  ctx.fillRect(0, 0, W, W);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 
@@ -97,7 +133,7 @@ export function drawFrame(ctx: Ctx, f: Frame, progress: number, now: number) {
   ctx.save();
   ctx.translate(PAD - 8, CHART_Y);
   ctx.scale(S, S);
-  f.stage.draw(ctx, { x: 0, y: 0, w: (W - PAD * 2 + 16) / S, h: (W - CHART_Y - 28) / S }, t, now, { theme: f.theme, ending: p >= 1, duration: f.duration });
+  f.stage.draw(ctx, { x: 0, y: 0, w: (W - PAD * 2 + 16) / S, h: (height - CHART_Y) / S }, t, now, { theme: f.theme, ending: p >= 1, duration: f.duration });
   ctx.restore();
 }
 
@@ -144,4 +180,54 @@ function drawCaption(ctx: Ctx, caption: string, th: (typeof THEMES)[ThemeName]) 
       x += word.w + ctx.measureText(' ').width;
     }
   });
+}
+
+const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+
+/** A year's recap over the finished replay: the frame clears, then the heading and each line rise into place. */
+function drawRecap(ctx: Ctx, f: Frame, since: number) {
+  const { w, h } = FORMATS[f.format ?? 'square'];
+  const th = THEMES[f.theme];
+  const recap = f.recap!;
+  ctx.globalAlpha = ease(since / 0.5);
+  ctx.fillStyle = th.surface;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 1;
+  const lines = recap.lines.slice(0, 8);
+  const size = 40, gap = h > w ? 96 : 74;
+  const blockH = 90 + lines.length * gap;
+  let y = Math.max(140, (h - blockH) / 2 + 40);
+  const show = (k: number) => ease((since - 0.35 - k * 0.35) / 0.45);
+  const rise = (a: number) => (1 - a) * 18;
+
+  let a = show(0);
+  ctx.globalAlpha = a;
+  ctx.font = `700 ${fitFont(ctx, recap.title, 700, 64, w - PAD * 2)}px ${FONT}`;
+  ctx.fillStyle = th.ink;
+  ctx.fillText(recap.title, PAD, y + rise(a));
+  y += 90;
+  lines.forEach((line, k) => {
+    a = show(k + 1);
+    ctx.globalAlpha = a;
+    // a short rule in the series colours, in turn, marks each line
+    ctx.fillStyle = th.series[k % th.series.length];
+    ctx.fillRect(PAD, y - size * 0.72 + rise(a), 6, size * 0.86);
+    let x = PAD + 28;
+    const parts = line.split('**');
+    const total = parts.reduce((sum, text, i) => {
+      ctx.font = `${i % 2 ? 700 : 400} ${size}px ${FONT}`;
+      return sum + ctx.measureText(text).width;
+    }, 0);
+    // a line too wide for the frame is set smaller rather than cut
+    const scale = Math.min(1, (w - PAD - x) / Math.max(total, 1));
+    parts.forEach((text, i) => {
+      if (!text) return;
+      ctx.font = `${i % 2 ? 700 : 400} ${Math.floor(size * scale)}px ${FONT}`;
+      ctx.fillStyle = i % 2 ? th.ink : th.muted;
+      ctx.fillText(text, x, y + rise(a));
+      x += ctx.measureText(text).width;
+    });
+    y += gap;
+  });
+  ctx.globalAlpha = 1;
 }

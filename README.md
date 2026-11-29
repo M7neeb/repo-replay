@@ -20,7 +20,8 @@ arriving or taking over, the busiest stretch, a big cleanup.
 
 - **Share it.** Every replay has its own link (`/owner/repo`), and the link shows the project's
   chart when you paste it into a chat.
-- **Save it as a video.** A square MP4 made in your browser, ready for Photos, WhatsApp or X.
+- **Save it as a video.** An MP4 made in your browser, square for Photos, WhatsApp or X, or tall for
+  Reels, TikTok and Shorts.
 - **Put it in your README.** The card above is one line of HTML, in GitHub's light and dark
   themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, so it
   catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,
@@ -31,6 +32,12 @@ stacked by repo in the live ticker, and in the graph the person in the middle wi
 organisations around them. The numbers are GitHub's own, the ones behind the green squares, so private
 work only shows as a count when the person has chosen to share it. A profile link shows the person's
 own chart when shared, and it can be saved as a video and put on their profile like a repo's.
+
+**A year in review.** `/:name?year=2026` plays one year of a person's work and sums it up in a few
+plain lines: commits and repos, the change from the year before, the top repo, new repos, the busiest
+month, the longest run of weeks with commits. The link shows that recap when shared, the README card
+takes `?year=2026` too, and the video can be tall (9:16, for Reels, TikTok and Shorts) and ends on the
+recap.
 
 It works with public repos only. There's no sign-in, no cookies and no tracking. The only thing
 kept is the public repo data a replay is drawn from.
@@ -75,6 +82,7 @@ Everything else reads saved replays and never calls GitHub:
   | `hide` | any of `title`, `count`, `milestones`, `labels`, `legend`, comma separated |
   | `bg` | `none`, to show the page's own colour |
   | `border` | `1` |
+  | `year` | a year, on a person's card: that year only |
 
   Hiding the title and count together, the milestones or the key makes the card shorter rather than
   leaving a gap.
