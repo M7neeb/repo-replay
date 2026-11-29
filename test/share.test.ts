@@ -125,3 +125,23 @@ it('puts the repo’s numbers under its name on the share picture, as many as fi
   expect(subtitle(model, { stars: 5, npm: { name: 'x', weekly: 10 } }, (p) => p.length < 3)).toEqual(['Nov 2016 to Nov 2026', '5 stars']);
   expect(subtitle(model, { stars: 5 }, () => false)).toEqual(['Nov 2016 to Nov 2026']);
 });
+
+it('keeps long names inside the share picture', async () => {
+  const { ogPng } = await import('../server/og');
+  const { chartModelFrom } = await import('../shared/chart');
+  const t0 = Date.UTC(2020, 0, 1) / 1000;
+  const names = ['Claude-model-router', 'download-organizer', 'a-really-quite-long-repository-name', 'site'];
+  const snaps = [1, 2, 3].map((i) => ({ at: t0 + i * 90 * DAY, files: 0, truncated: false, counts: new Map(names.map((n, k) => [n, (k + 1) * 10 * i] as [string, number])) }));
+  snaps.forEach((s) => (s.files = [...s.counts.values()].reduce((a, b) => a + b, 0)));
+  const repo = { owner: 'ana', name: 'ana', description: null, stars: 0, branch: 'main', head: 'a'.repeat(40), headAt: t0 + 270 * DAY, firstAt: t0, commits: 9, sampled: false };
+  const img = readPng(await ogPng({ ...chartModelFrom(repo, snaps, []), person: true }));
+  const stride = img.w * 3 + 1;
+  // the last 24 px of every row are the background: nothing runs off the edge
+  for (let y = 0; y < img.h; y++) {
+    expect(img.rows[y * stride], `filter on row ${y}`).toBe(0);
+    for (let x = img.w - 24; x < img.w; x++) {
+      const i = y * stride + 1 + x * 3;
+      expect([img.rows[i], img.rows[i + 1], img.rows[i + 2]], `at ${x},${y}`).toEqual([255, 255, 255]);
+    }
+  }
+});

@@ -1,4 +1,4 @@
-import { ARRIVE, cardFrame, cardTitle, countCss, countTicks, enterCss, fadeCss, fmt, FOOTER, HEADER, hides, keyPct as pct, monthYear, THEMES, wording, type CardLook, type ChartModel, type LightSnapshot } from './chart';
+import { ARRIVE, cardFrame, KEY_CHARS, shorten, cardTitle, countCss, countTicks, enterCss, fadeCss, fmt, FOOTER, HEADER, hides, keyPct as pct, monthYear, THEMES, wording, type CardLook, type ChartModel, type LightSnapshot } from './chart';
 import { loopOf } from './cardOptions';
 
 // The README card in its graph style: the repo in the middle, each top-level folder a dot joined to it,
@@ -175,11 +175,14 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
   for (const f of hides(opts, 'labels') ? [] : [...list].sort((a, b) => b.last - a.last).slice(0, 10)) {
     if (f.last <= 0) continue;
     const p = at.get(f.name)!;
-    const w = words.part(f.name).length * 8.2, y = p.y + radius(f.max) + 17;
-    const box = [p.x - w / 2, y - 13, p.x + w / 2, y + 4];
+    const name = shorten(words.part(f.name), 34);
+    const w = name.length * 8.2, y = p.y + radius(f.max) + 17;
+    // a name near the side moves in so it stays on the card
+    const x = Math.min(W - 28 - w / 2, Math.max(28 + w / 2, p.x));
+    const box = [x - w / 2, y - 13, x + w / 2, y + 4];
     if (taken.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
     taken.push(box);
-    labels += `<text x="${p.x.toFixed(1)}" y="${(p.y + radius(f.max) + 17).toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" class="i h ${rise(f.first)}">${esc(words.part(f.name))}</text>`;
+    labels += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="14" font-weight="600" text-anchor="middle" class="i h ${rise(f.first)}">${esc(name)}</text>`;
   }
   // a faint orbit under the ring of folders gives the layout its shape before they arrive
   const orbit = `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="${th.faint}" stroke-opacity="0.6" stroke-dasharray="2 6"/>`;
@@ -206,7 +209,7 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
   if (!hides(opts, 'legend')) {
     let lx = 28;
     for (let k = 0; k < model.series.length; k++) {
-      const label = words.part(model.series[k]);
+      const label = shorten(words.part(model.series[k]), KEY_CHARS);
       const w = 18 + label.length * 8 + 18;
       if (lx + w > W - 130) break;
       legend += `<circle cx="${lx + 6}" cy="${h - 35}" r="6" fill="${th.series[k]}"/><text x="${lx + 18}" y="${h - 30}" font-size="15" class="m">${esc(label)}</text>`;

@@ -423,6 +423,14 @@ export function countTicks<T>(rows: T[], start: (row: T) => number): { row: T; a
 
 const CARD_W = 800;
 const CARD_H = 400;
+/** A generous width for one character at 16 px in GitHub's fonts, so a name never runs past its room. */
+const CHAR = 8.8;
+const MAX_GUTTER = 270;
+/** Names in the key along the bottom are cut to this, so one long name doesn't push the rest off it. */
+export const KEY_CHARS = 20;
+
+/** The name cut to `max` characters with an ellipsis when it is longer. */
+export const shorten = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`);
 
 /** How a card looks, from its address. Everything but the theme is optional. */
 export interface CardLook {
@@ -462,7 +470,10 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
   const lift = (noHeader ? HEADER : 0) + (noFlags ? 50 : 0);
   const H = CARD_H - lift - (hides(opts, 'legend') ? FOOTER : 0);
   const shown = noFlags ? { ...model, moments: [] } : model;
-  const L = layout(shown, { width: CARD_W, top: 92 - lift, height: 158, gutter: hides(opts, 'labels') ? 28 : 188 });
+  // the names at the right end get the room the longest needs, up to a point; longer names are cut short
+  const names = [...model.series.map((k) => wording(model).part(k)), 'other'];
+  const gutter = hides(opts, 'labels') ? 28 : Math.min(MAX_GUTTER, Math.max(188, Math.max(...names.map((n) => n.length)) * CHAR + 30));
+  const L = layout(shown, { width: CARD_W, top: 92 - lift, height: 158, gutter });
   const at = opts.at ?? (opts.speed === 'still' ? 1 : undefined);
   const frozen = at !== undefined;
   const nowT = frozen ? model.t0 + (at as number) * (model.t1 - model.t0) : model.t1;
@@ -572,7 +583,7 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
         css += enterCss(name, LOOP, D + 0.01 + i * 0.012, 0.04, 'opacity:0;transform:translateX(-8px)', 'opacity:1;transform:translateX(0)');
         cls += ` ${name}`;
       }
-      ends += `<text x="${endX + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="${cls}"${attr}>${esc(e.label)}<tspan class="m" x="${endX + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
+      ends += `<text x="${endX + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="${cls}"${attr}>${esc(shorten(e.label, Math.floor((gutter - 30) / CHAR)))}<title>${esc(e.label)}</title><tspan class="m" x="${endX + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
     });
   }
 
@@ -582,7 +593,7 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
     let lx = 28;
     for (let k = 0; k <= model.series.length; k++) {
       if (model.rows.every((r) => r.v[k] === 0)) continue;
-      const label = k === model.series.length ? 'other' : words.part(model.series[k]);
+      const label = k === model.series.length ? 'other' : shorten(words.part(model.series[k]), KEY_CHARS);
       const w = 18 + label.length * 8 + 18;
       if (lx + w > CARD_W - 130) break;
       legend += `<rect x="${lx}" y="${H - 41}" width="12" height="12" rx="3" fill="${col(model, k)}"/><text x="${lx + 18}" y="${H - 30}" font-size="15" class="m">${esc(label)}</text>`;

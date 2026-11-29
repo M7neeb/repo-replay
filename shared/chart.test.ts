@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardSvg, chartModel, layout, lightSnapshots, rowAt, topFolder } from './chart';
+import { cardSvg, chartModel, chartModelFrom, layout, lightSnapshots, rowAt, topFolder } from './chart';
 import { graphCardSvg } from './graphCard';
 import { findMoments } from './moments';
 import { makeReplay, svelteLike } from '../test/replays';
@@ -310,4 +310,46 @@ describe('the card animation', () => {
     expect(still).not.toContain('class="cv"');
     expect(still).not.toContain('class="pu"');
   });
+});
+
+describe('long names on the cards', () => {
+  const t0 = Date.UTC(2020, 0, 1) / 1000;
+  const names = ['Claude-model-router', 'download-organizer', 'a-really-quite-long-repository-name-that-goes-on', 'site'];
+  const snaps = [1, 2, 3].map((i) => {
+    const counts = new Map(names.map((n, k) => [n, (k + 1) * 10 * i] as [string, number]));
+    return { at: t0 + i * 90 * 86400, files: [...counts.values()].reduce((a, b) => a + b, 0), truncated: false, counts };
+  });
+  const repo = { owner: 'ana', name: 'ana', description: null, stars: 0, branch: 'main', head: 'a'.repeat(40), headAt: t0 + 270 * 86400, firstAt: t0, commits: 9, sampled: false };
+  const model = { ...chartModelFrom(repo, snaps, []), person: true };
+
+  it('make room for them at the right end, and cut the longest short', () => {
+    const svg = cardSvg(model, { theme: 'light' });
+    const ends = [...svg.matchAll(/<text x="([\d.]+)" y="[\d.]+" font-size="16" class="i[^"]*">([^<]*)<title>/g)];
+    expect(ends.map((m) => m[2])).toContain('Claude-model-router');
+    for (const [, x, name] of ends) expect(Number(x) + name.length * 8.8, name).toBeLessThanOrEqual(800);
+    expect(ends.some((m) => m[2].endsWith('…'))).toBe(true);
+  });
+
+  it('keep the graph’s names on the card', () => {
+    const svg = graphCardSvg(model, snaps, [], { theme: 'light' });
+    for (const [, x, name] of svg.matchAll(/<text x="([\d.]+)" y="[\d.]+" font-size="14" font-weight="600" text-anchor="middle"[^>]*>([^<]*)</g)) {
+      expect(Number(x) - (name.length * 8.2) / 2, name).toBeGreaterThanOrEqual(28);
+      expect(Number(x) + (name.length * 8.2) / 2, name).toBeLessThanOrEqual(772);
+    }
+  });
+});
+
+it('shortens long names in the key so every repo still gets its colour there', () => {
+  const t0 = Date.UTC(2020, 0, 1) / 1000;
+  const names = ['Claude-model-router', 'download-organizer', 'a-really-quite-long-repository-name-that-goes-on', 'site'];
+  const snaps = [1, 2].map((i) => {
+    const counts = new Map(names.map((n, k) => [n, (k + 1) * 10 * i] as [string, number]));
+    return { at: t0 + i * 90 * 86400, files: [...counts.values()].reduce((a, b) => a + b, 0), truncated: false, counts };
+  });
+  const repo = { owner: 'ana', name: 'ana', description: null, stars: 0, branch: 'main', head: 'a'.repeat(40), headAt: t0 + 180 * 86400, firstAt: t0, commits: 9, sampled: false };
+  const model = { ...chartModelFrom(repo, snaps, []), person: true };
+  for (const svg of [cardSvg(model, { theme: 'light' }), graphCardSvg(model, snaps, [], { theme: 'light' })]) {
+    const key = [...svg.matchAll(/<(?:rect|circle) [^>]*(?:width="12"|r="6")[^>]*\/><text x="[\d.]+" y="[\d.]+" font-size="15" class="m">([^<]*)</g)].map((m) => m[1]);
+    expect(key).toHaveLength(4);
+  }
 });

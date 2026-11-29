@@ -1,4 +1,4 @@
-import { fmt, layout, monthYear, THEMES, wording, type ChartModel } from '../shared/chart';
+import { fmt, KEY_CHARS, layout, monthYear, THEMES, wording, type ChartModel } from '../shared/chart';
 import type { RepoInfo } from '../shared/replay';
 import { loadGlyphs, Raster, rgb, type RGB } from './raster';
 
@@ -41,6 +41,9 @@ function brand(r: Raster) {
   mark(r, OG_W - 42 - width - 44, (H - 30) * S - 26);
 }
 
+// the picture's font is plain ASCII, so a cut name ends in three dots rather than an ellipsis
+const cutAscii = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 3)}...`);
+
 const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n));
 
 /**
@@ -58,7 +61,19 @@ export function subtitle(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'fork
 
 export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'forks' | 'npm'> = { stars: 0 }): Promise<Uint8Array> {
   const r = new Raster(OG_W, OG_H, C.surface, await loadGlyphs());
-  const L = layout(model, { width: W, top: 90, height: 174, gutter: 150 });
+  // the names at the right end get the room the longest one needs, within reason; longer ones are cut short
+  const words0 = wording(model);
+  const names = [...model.series.map((k) => words0.part(k)), 'other'];
+  const widest = Math.max(...names.map((n) => r.measure(n, 'r24'))) / S;
+  const gutter = Math.min(250, Math.max(150, widest + 30));
+  const room = (gutter - 30) * S;
+  const fit = (label: string) => {
+    if (r.measure(label, 'r24') <= room) return label;
+    let cut = label;
+    while (cut.length > 1 && r.measure(`${cut}...`, 'r24') > room) cut = cut.slice(0, -1);
+    return `${cut}...`;
+  };
+  const L = layout(model, { width: W, top: 90, height: 174, gutter });
   const col = (k: number): RGB => (k === model.series.length ? C.other : C.series[k]);
   const x0 = L.plot.x * S, x1 = (L.plot.x + L.plot.w) * S;
 
@@ -105,11 +120,11 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
   const last = model.rows[model.rows.length - 1];
   const words = wording(model);
   const countW = Math.max(r.measure(fmt(last.files), 'b42'), r.measure(`${words.unit} ${words.when} ${monthYear(last.at)}`, 'r26'));
-  const room = OG_W - 28 * S * 2 - countW - 40;
+  const roomTop = OG_W - 28 * S * 2 - countW - 40;
   const GAP = 30;
   const width = (parts: string[]) => parts.reduce((w, p) => w + r.measure(p, 'r26'), 0) + GAP * (parts.length - 1);
   let sx = 28 * S;
-  subtitle(model, repo, (parts) => width(parts) <= room).forEach((p, i) => {
+  subtitle(model, repo, (parts) => width(parts) <= roomTop).forEach((p, i) => {
     if (i) {
       r.disc(sx + GAP / 2, 78 * S - 8, 2.5, C.muted);
       sx += GAP;
@@ -120,14 +135,14 @@ export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'f
   r.text(`${last.files === 1 ? words.unit.slice(0, -1) : words.unit} ${words.when} ${monthYear(last.at)}`, (W - 28) * S, 78 * S, 'r26', C.muted, 'end');
 
   for (const e of L.ends) {
-    r.text(e.label, (L.plot.x + L.plot.w + 12) * S, (e.y + 5) * S, 'r24', C.ink);
+    r.text(fit(e.label), (L.plot.x + L.plot.w + 12) * S, (e.y + 5) * S, 'r24', C.ink);
     r.text(fmt(e.value), (L.plot.x + L.plot.w + 12) * S, (e.y + 23) * S, 'r24', C.muted);
   }
 
   let lx = 28 * S;
   for (let k = 0; k <= model.series.length; k++) {
     if (model.rows.every((row) => row.v[k] === 0)) continue;
-    const label = k === model.series.length ? 'other' : words.part(model.series[k]);
+    const label = k === model.series.length ? 'other' : cutAscii(words.part(model.series[k]), KEY_CHARS);
     const w = 18 * S + r.measure(label, 'r22') + 18 * S;
     if (lx + w > OG_W - 260) break;
     r.roundRect(lx, (H - 41) * S, 12 * S, 12 * S, 3 * S, col(k));
