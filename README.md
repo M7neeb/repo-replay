@@ -1,6 +1,7 @@
 # repo-replay
 
-Paste a GitHub link and watch how the project grew, from the first commit to today.
+Paste a GitHub link and watch how the project grew, from the first commit to today. Paste a profile
+link instead and watch what that person built, year by year.
 
 <a href="https://repo-replay.pages.dev/M7neeb/repo-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="https://repo-replay.pages.dev/api/card/M7neeb/repo-replay.svg?theme=dark"><img alt="How M7neeb/repo-replay grew" src="https://repo-replay.pages.dev/api/card/M7neeb/repo-replay.svg"></picture></a>
 
@@ -23,6 +24,11 @@ arriving or taking over, the busiest stretch, a big cleanup.
   themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, so it
   catches up whenever someone opens the page.
 
+**Profiles.** `/:name` (the same address as on GitHub) replays a person's public work: their commits
+stacked by repo in the live ticker, and in the graph the person in the middle with their repos and
+organisations around them. The numbers are GitHub's own, the ones behind the green squares, so private
+work only shows as a count when the person has chosen to share it.
+
 It works with public repos only. There's no sign-in, no cookies and no tracking. The only thing
 kept is the public repo data a replay is drawn from.
 
@@ -42,6 +48,14 @@ so the page builds a replay in small steps:
 
 The server signs every step's answer and checks the signatures before saving, so a saved replay
 can only contain data that came from GitHub.
+
+Profiles are read the same way, one year per call:
+
+- `GET /api/profile/:name` returns the saved profile when it's less than a day old, or the person and
+  the years to read.
+- `GET /api/profile/:name/:year` reads one year: commits per repo per week, plus that year's pull
+  requests, issues and reviews. Finished years can't change, so they're cached for a month.
+- `POST /api/profile` saves the signed years to KV.
 
 Everything else reads saved replays and never calls GitHub:
 

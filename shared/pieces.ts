@@ -104,7 +104,7 @@ export function pieceKey(owner: string, name: string, head: string): string {
 }
 
 // JSON.stringify never writes a raw newline, so the first one always splits header from data.
-export function encodePiece(header: Header, data: object = {}): string {
+export function encodePiece(header: Header | object, data: object = {}): string {
   return `${JSON.stringify(header)}\n${JSON.stringify(data)}`;
 }
 

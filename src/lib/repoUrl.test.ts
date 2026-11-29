@@ -43,3 +43,21 @@ describe('parseRepoUrl', () => {
     expect(parseRepoUrl(input)).toBeNull();
   });
 });
+
+describe('profile links', () => {
+  it('reads what people paste for a person', async () => {
+    const { parseProfileUrl } = await import('./repoUrl');
+    expect(parseProfileUrl('https://github.com/M7neeb')).toBe('M7neeb');
+    expect(parseProfileUrl('github.com/Rich-Harris/')).toBe('Rich-Harris');
+    expect(parseProfileUrl('www.github.com/ana?tab=repositories')).toBe('ana');
+    expect(parseProfileUrl('@ana')).toBe('ana');
+  });
+  it('leaves repos, GitHub’s own pages and odd names alone', async () => {
+    const { parseProfileUrl } = await import('./repoUrl');
+    expect(parseProfileUrl('github.com/sveltejs/svelte')).toBeNull();
+    expect(parseProfileUrl('github.com/settings')).toBeNull();
+    expect(parseProfileUrl('github.com/-bad-')).toBeNull();
+    expect(parseProfileUrl('ana')).toBeNull();
+    expect(parseProfileUrl('gitlab.com/ana')).toBeNull();
+  });
+});

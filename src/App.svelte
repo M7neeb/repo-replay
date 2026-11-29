@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { parseRepoUrl, type RepoRef } from './lib/repoUrl';
+  import { parseProfileUrl, parseRepoUrl, SITE_PATHS, type RepoRef } from './lib/repoUrl';
+  import { loadProfile, type LoadedProfile, type ProfileProgress } from './lib/profileBuild';
+  import { isOwner } from '../shared/names';
+  import ProfilePlayer from './lib/ProfilePlayer.svelte';
   import { loadReplay, loadSaved, LoadError, type Loaded, type Progress } from './lib/build';
   import type { Replay } from '../shared/replay';
   import { formatCount, plural } from './lib/summary';
@@ -10,9 +13,13 @@
     | { kind: 'home' }
     | { kind: 'loading'; ref: RepoRef; progress: Progress }
     | { kind: 'done'; ref: RepoRef; loaded: Loaded; seconds: number }
-    | { kind: 'failed'; ref: RepoRef; error: LoadError };
+    | { kind: 'failed'; ref: RepoRef; error: LoadError }
+    | { kind: 'person-loading'; login: string; progress: ProfileProgress }
+    | { kind: 'person'; login: string; loaded: LoadedProfile; seconds: number }
+    | { kind: 'person-failed'; login: string; error: LoadError };
 
   const EXAMPLES = ['sveltejs/svelte', 'torvalds/linux', 'M7neeb/repo-replay'];
+  const PERSON = 'M7neeb';
   // the replay already playing on the home page; only a saved copy is used, so it costs no GitHub calls
   const SHOWCASE = { owner: 'sveltejs', name: 'svelte' };
 
@@ -33,6 +40,36 @@
   function refFromPath(path: string): RepoRef | null {
     const parts = path.split('/').filter(Boolean);
     return parts.length === 2 ? parseRepoUrl(`${parts[0]}/${parts[1]}`) : null;
+  }
+
+  function personFromPath(path: string): string | null {
+    const parts = path.split('/').filter(Boolean);
+    return parts.length === 1 && isOwner(parts[0]) && !SITE_PATHS.has(parts[0].toLowerCase()) ? parts[0] : null;
+  }
+
+  async function openPerson(login: string) {
+    controller?.abort();
+    const mine = new AbortController();
+    controller = mine;
+    const started = performance.now();
+    view = { kind: 'person-loading', login, progress: { stage: 'start' } };
+    document.title = `${login} · repo-replay`;
+    try {
+      const loaded = await loadProfile(login, {
+        signal: mine.signal,
+        onProgress: (progress) => {
+          if (controller === mine) view = { kind: 'person-loading', login, progress };
+        },
+      });
+      if (controller !== mine) return;
+      const actual = loaded.profile.login;
+      view = { kind: 'person', login: actual, loaded, seconds: (performance.now() - started) / 1000 };
+      document.title = `${actual} · repo-replay`;
+      if (location.pathname !== `/${actual}`) history.replaceState(null, '', `/${actual}`);
+    } catch (err) {
+      if (controller !== mine || (err as Error).name === 'AbortError') return;
+      view = { kind: 'person-failed', login, error: err instanceof LoadError ? err : new LoadError('upstream') };
+    }
   }
 
   async function open(ref: RepoRef) {
@@ -64,10 +101,15 @@
 
   function route() {
     const ref = refFromPath(location.pathname);
+    const person = personFromPath(location.pathname);
     if (ref) {
       link = `github.com/${ref.owner}/${ref.name}`;
       linkError = '';
       open(ref);
+    } else if (person) {
+      link = `github.com/${person}`;
+      linkError = '';
+      openPerson(person);
     } else {
       controller?.abort();
       controller = null;
@@ -84,12 +126,13 @@
   function submit(event: SubmitEvent) {
     event.preventDefault();
     const ref = parseRepoUrl(link);
-    if (!ref) {
-      linkError = 'That doesn’t look like a GitHub repo. Try something like github.com/sveltejs/svelte';
+    const person = ref ? null : parseProfileUrl(link);
+    if (!ref && !person) {
+      linkError = 'That doesn’t look like a GitHub repo or profile. Try github.com/sveltejs/svelte or github.com/your-name';
       return;
     }
     linkError = '';
-    go(`/${ref.owner}/${ref.name}`);
+    go(ref ? `/${ref.owner}/${ref.name}` : `/${person}`);
   }
 
   function goHome(event: MouseEvent) {
@@ -128,12 +171,22 @@
     }
   }
 
-  function errorText(e: LoadError): string {
+  function personProgressText(p: ProfileProgress, login: string): string {
+    if (p.stage === 'start') return `Looking up ${login}`;
+    if (p.stage === 'years') return `Reading their work: ${p.done} of ${plural(p.total, 'year', 'years')}`;
+    return 'Saving the replay';
+  }
+
+  function personShare(p: ProfileProgress): number {
+    return p.stage === 'start' ? 0.05 : p.stage === 'years' ? 0.08 + 0.85 * (p.total ? p.done / p.total : 0) : 0.97;
+  }
+
+  function errorText(e: LoadError, person = false): string {
     switch (e.kind) {
       case 'not_found':
-        return 'This repo is private or doesn’t exist. repo-replay only works with public repos.';
+        return person ? 'There’s no GitHub account with that name.' : 'This repo is private or doesn’t exist. repo-replay only works with public repos.';
       case 'empty':
-        return 'There’s nothing to replay yet. The project needs at least two commits.';
+        return person ? 'There’s nothing public to replay yet: no public contributions on GitHub.' : 'There’s nothing to replay yet. The project needs at least two commits.';
       case 'busy': {
         const at = e.retryAt ? new Date(e.retryAt * 1000) : null;
         const time = at?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -171,11 +224,11 @@
 </header>
 
 <main>
-  {#if view.kind === 'home' || view.kind === 'failed'}
+  {#if view.kind === 'home' || view.kind === 'failed' || view.kind === 'person-failed'}
     <section class="home">
       {#if view.kind === 'home'}
         <h1>See how any GitHub project grew.</h1>
-        <p class="lede">Paste a link to a public repo. You get a short replay of its files and folders from the first commit to today, with the big moments marked.</p>
+        <p class="lede">Paste a link to a public repo, or to someone’s GitHub profile. You get a short replay of how it grew, from the first commit to today, with the big moments marked.</p>
       {/if}
 
       <form onsubmit={submit} novalidate>
@@ -189,7 +242,7 @@
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
-            placeholder="github.com/owner/repo"
+            placeholder="github.com/owner/repo or github.com/name"
             bind:value={link}
             bind:this={input}
             aria-invalid={linkError ? 'true' : undefined}
@@ -207,12 +260,18 @@
           <strong>{view.ref.owner}/{view.ref.name}</strong>
           <p>{errorText(view.error)}</p>
         </div>
+      {:else if view.kind === 'person-failed'}
+        <div class="problem" role="alert">
+          <strong>{view.login}</strong>
+          <p>{errorText(view.error, true)}</p>
+        </div>
       {:else}
         <p class="try">
           Try
           {#each EXAMPLES as ex, i (ex)}
             <a href="/{ex}" onclick={(e) => { e.preventDefault(); link = `github.com/${ex}`; go(`/${ex}`); }}>{ex}</a>{i < EXAMPLES.length - 2 ? ', ' : i === EXAMPLES.length - 2 ? ' or ' : '.'}
           {/each}
+          Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
         </p>
       {/if}
     </section>
@@ -230,6 +289,17 @@
       <p class="status" role="status" aria-live="polite">{progressText(view.progress, view.ref)}</p>
       <p class="hint">The first replay of a big project takes up to a minute. After that it opens straight away.</p>
     </section>
+  {:else if view.kind === 'person-loading'}
+    <section class="loading" aria-busy="true">
+      <h1 class="repo"><b>{view.login}</b></h1>
+      <div class="meter" aria-hidden="true"><i style="width: {personShare(view.progress) * 100}%"></i></div>
+      <p class="status" role="status" aria-live="polite">{personProgressText(view.progress, view.login)}</p>
+      <p class="hint">Each year of their public work is read once. After that it opens straight away for the rest of the day.</p>
+    </section>
+  {:else if view.kind === 'person'}
+    {#key `${view.login}@${view.loaded.profile.years.at(-1)?.readAt}`}
+      <ProfilePlayer profile={view.loaded.profile} note={view.loaded.stale ? 'GitHub is busy, so this is the last saved copy.' : view.loaded.cached ? '' : `Built in ${view.seconds.toFixed(1)} s${view.loaded.saved ? ' and saved' : ''}.`} />
+    {/key}
   {:else if view.kind === 'done'}
     {#key `${view.ref.owner}/${view.ref.name}@${view.loaded.replay.repo.head}`}
       <Player replay={view.loaded.replay} note={savedNote(view)} />

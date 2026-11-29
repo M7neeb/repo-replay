@@ -83,7 +83,20 @@ class Built {
   }
 }
 
+/** A person for profile replays: their repos and their commits, one entry per repo per day. */
+export interface FakeUser {
+  login: string;
+  name?: string;
+  createdAt: number;
+  followers?: number;
+  repos?: { name: string; createdAt: number; stars: number }[];
+  /** [repo nameWithOwner, unix seconds, commits, private?] */
+  days: [string, number, number, boolean?][];
+  pullRequests?: number;
+}
+
 export interface FakeOptions {
+  users?: FakeUser[];
   graphqlLeft?: number;
   coreLeft?: number;
   resetAt?: number;
@@ -101,6 +114,56 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
   const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...headers } });
 
+  const users = new Map((options.users ?? []).map((u) => [u.login.toLowerCase(), u]));
+  const year = (t: number) => new Date(t * 1000).getUTCFullYear();
+  function answerUser(op: string, v: Record<string, string | null>) {
+    const u = users.get(String(v.login).toLowerCase());
+    if (!u) return { data: { user: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a User' }] };
+    if (op === 'User') {
+      return {
+        data: {
+          rateLimit: { remaining: state.graphqlLeft, resetAt: new Date(resetAt * 1000).toISOString() },
+          user: {
+            login: u.login,
+            name: u.name ?? null,
+            createdAt: new Date(u.createdAt * 1000).toISOString(),
+            followers: { totalCount: u.followers ?? 0 },
+            repositories: { totalCount: u.repos?.length ?? 0, nodes: (u.repos ?? []).map((r) => ({ name: r.name, createdAt: new Date(r.createdAt * 1000).toISOString(), stargazerCount: r.stars, forkCount: 0, isFork: false, primaryLanguage: null })) },
+            contributionsCollection: { contributionYears: [...new Set(u.days.map((d) => year(d[1])))].sort((a, b) => b - a) },
+          },
+        },
+      };
+    }
+    const from = Date.parse(String(v.from)) / 1000, to = Date.parse(String(v.to)) / 1000;
+    const inYear = u.days.filter((d) => d[1] >= from && d[1] <= to);
+    const start = v.after ? Number(atob(v.after).split(':')[1]) : 0;
+    const repos = [...new Set(inYear.map((d) => d[0]))];
+    return {
+      data: {
+        user: {
+          contributionsCollection: {
+            totalCommitContributions: inYear.reduce((s, d) => s + d[2], 0),
+            totalPullRequestContributions: u.pullRequests ?? 0,
+            totalIssueContributions: 0,
+            totalPullRequestReviewContributions: 0,
+            restrictedContributionsCount: 0,
+            commitContributionsByRepository: repos.map((repo) => {
+              const all = inYear.filter((d) => d[0] === repo);
+              const page = all.slice(start, start + 100);
+              return {
+                repository: { nameWithOwner: repo, isPrivate: !!all[0][3] },
+                contributions: {
+                  pageInfo: { hasNextPage: start + 100 < all.length, endCursor: page.length ? btoa(`cursor:${start + page.length}`) : null },
+                  nodes: page.map((d) => ({ occurredAt: new Date(d[1] * 1000).toISOString(), commitCount: d[2] })),
+                },
+              };
+            }),
+          },
+        },
+      },
+    };
+  }
+
   async function handle(url: string, init?: RequestInit): Promise<Response> {
     const u = new URL(url);
     if (u.pathname === '/graphql') {
@@ -111,6 +174,7 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
         return json({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }, 200, { 'x-ratelimit-reset': String(resetAt) });
       }
       state.graphqlLeft--;
+      if (op === 'User' || op === 'Year') return json(answerUser(op, variables as unknown as Record<string, string | null>));
       const repo = built.get(`${variables.owner}/${variables.name}`.toLowerCase());
       if (!repo) {
         return json({ data: { repository: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a Repository' }] });

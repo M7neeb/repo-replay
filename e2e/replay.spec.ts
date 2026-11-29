@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blocked, serveBuild, serveError, serveSaved, watchBlocked } from './mockApi';
+import { blocked, serveBuild, serveError, serveProfile, serveSaved, watchBlocked } from './mockApi';
 
 const scrubber = (page: Page) => page.getByRole('slider', { name: 'Position in the replay' });
 
@@ -219,4 +219,36 @@ test('a browser that can’t make videos says which can', async ({ page }) => {
   await page.getByRole('button', { name: 'Save video' }).click();
   await expect(page.getByText('This browser can’t make videos. Safari on an iPhone, or Chrome or Edge on a computer, can.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('a profile link replays what the person did, year by year', async ({ page }) => {
+  const weeks = (n: number, every: number) => Array.from({ length: 52 }, (_, i) => (i % every === 0 ? n : 0));
+  await serveProfile(page, 'ana', [
+    { year: 2024, repos: [['ana/notes', weeks(3, 2)]] },
+    { year: 2025, repos: [['ana/notes', weeks(1, 4)], ['acme/widget', weeks(5, 3)]], pullRequests: 6 },
+    // the replay was read on 20 November 2026, so this year has 40 weeks of work so far
+    { year: 2026, repos: [['acme/widget', weeks(2, 1).slice(0, 40)]] },
+  ]);
+  await page.goto('/');
+  await page.getByLabel('GitHub link').fill('https://github.com/ana');
+  await page.getByRole('button', { name: 'Replay' }).click();
+  await expect(page).toHaveURL(/\/ana$/);
+  await expect(page.getByRole('heading', { name: 'ana' })).toBeVisible();
+  await expect(page.locator('.chart canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the replay' }).fill('1000');
+  // 26 x 3 + 13 x 1 + 18 x 5 + 40 x 2
+  await expect(page.getByTestId('count')).toHaveText('261 commits');
+  await expect(page.locator('.rows li').first()).toContainText('widget');
+  await expect(page.locator('.totals')).toContainText('6');
+  // the list beside it adds up to the count at every point, not only at the end
+  for (let i = 1; i <= 40; i++) {
+    const at = String(Math.min(1000, i * 26 - 7));
+    await page.getByRole('slider', { name: 'Position in the replay' }).fill(at);
+    const count = Number((await page.getByTestId('count').innerText()).replace(/\D/g, ''));
+    const listed = (await page.locator('.rows li .n').allInnerTexts()).reduce((s, n) => s + Number(n.replace(/\D/g, '')), 0);
+    expect(listed, `at ${at}`).toBe(count);
+  }
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Graph', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

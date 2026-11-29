@@ -44,6 +44,11 @@ export interface StageData {
   /** snapshot times for the graph, oldest first */
   ats: number[];
   nodes: GraphNode[];
+  /** what each series is called on screen, "other" last */
+  names: string[];
+  /** the dot in the middle of the graph */
+  rootName: string;
+  nodeName: (n: GraphNode) => string;
 }
 
 /** Commits per bin: a week for long histories, a day or less for young ones. */
@@ -94,7 +99,12 @@ export function graphNodes(replay: Replay, series: string[]): { ats: number[]; n
 export function stageData(replay: Replay, model: ChartModel): StageData {
   const { bins, binLen } = activityBins(replay, model.t0, model.t1);
   const { ats, nodes } = graphNodes(replay, model.series);
-  return { model, bins, week0: model.t0, binLen, ats, nodes };
+  return {
+    model, bins, week0: model.t0, binLen, ats, nodes,
+    names: [...model.series.map((s) => `${s}/`), 'other'],
+    rootName: model.name,
+    nodeName: (n) => `${n.path.split('/').pop()}/`,
+  };
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -403,7 +413,7 @@ export class Stage {
       if (l.y > yBase + 6) continue;
       ctx.fillStyle = this.colour(th, l.k);
       ctx.beginPath(); ctx.roundRect(lx + 8, l.y - 10, 4, 20, 2); ctx.fill();
-      let name = l.k < m.series.length ? `${m.series[l.k]}/` : 'other';
+      let name = this.data.names[l.k] ?? 'other';
       const room = box.x + box.w - lx - 20;
       while (name.length > 4 && this.measure(ctx, name, size, 700) > room) name = `${name.slice(0, -2)}…`;
       this.text(ctx, name, lx + 17, l.y - 1, size, 700, th.ink);
@@ -589,7 +599,7 @@ export class Stage {
     const labelled = new Set<number>();
     const label = (i: number, size: number, weight: number, color: string, alpha: number) => {
       const p = pos(i);
-      const name = i < 0 ? m.name : `${nodes[i].path.split('/').pop()}/`;
+      const name = i < 0 ? this.data.rootName : this.data.nodeName(nodes[i]);
       const y = Y(p.y) + R(i < 0 ? root.r : S[i].r) + size + 2;
       const w = this.measure(ctx, name, size, weight);
       const b = [X(p.x) - w / 2 - 3, y - size, X(p.x) + w / 2 + 3, y + 4];
@@ -631,7 +641,7 @@ export class Stage {
     let x = xl, yy = y;
     for (let k = 0; k < s.v.length; k++) {
       if (s.v[k] < 0.5) continue;
-      const name = k < m.series.length ? `${m.series[k]}/` : 'other', v = fmt(s.v[k]);
+      const name = this.data.names[k] ?? 'other', v = fmt(s.v[k]);
       const w = 14 + this.measure(ctx, name, 12, 700) + 6 + this.measure(ctx, v, 12, 500) + 16;
       if (x + w > xr && x > xl) { x = xl; yy += 18; }
       if (yy > y + 18) break;

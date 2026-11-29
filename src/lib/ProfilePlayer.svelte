@@ -1,0 +1,260 @@
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import type { Profile } from '../../shared/profile';
+  import { fmt, monthYear, rowAt } from '../../shared/chart';
+  import { captionParts, clock, compact, durationFor, momentAt, timeAt } from './playback';
+  import { profileView } from './profileStage';
+  import { Stage, type View } from './stage';
+
+  let { profile, note = '' }: { profile: Profile; note?: string } = $props();
+
+  const pv = $derived(profileView(profile));
+  const model = $derived(pv.model);
+  const duration = $derived(durationFor(profile.totals.commits));
+  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let progress = $state(reduceMotion ? 1 : 0);
+  let playing = $state(!reduceMotion);
+  let section: HTMLElement | undefined = $state();
+  let width = $state(0);
+  let canvas: HTMLCanvasElement | undefined = $state();
+  let view = $state<View>('ticker');
+  const stage = $derived(new Stage(pv.data));
+  const height = $derived(Math.round(Math.min(480, Math.max(300, width * 0.68))));
+  let dark = $state(typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
+  $effect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const q = matchMedia('(prefers-color-scheme: dark)');
+    const change = () => (dark = q.matches);
+    q.addEventListener('change', change);
+    return () => q.removeEventListener('change', change);
+  });
+
+  const t = $derived(timeAt(model, progress));
+  const row = $derived(rowAt(model, t));
+  const caption = $derived.by(() => {
+    const recent = momentAt(model.moments, t, model.t1 - model.t0);
+    if (recent) return recent.caption;
+    let best = -1;
+    row.v.forEach((v, k) => { if (k < model.series.length && v > 0 && (best < 0 || v > row.v[best])) best = k; });
+    return best < 0 ? '' : `Most commits so far: \`${model.series[best]}\``;
+  });
+  // the repos with the most commits up to now, for the list beside the replay: whole weeks only, the
+  // same ones the count above has reached
+  const leaders = $derived.by(() => {
+    const done = Math.floor((row.at - profile.week0) / (7 * 86400) + 1e-6);
+    return profile.committed
+      .map((r, k) => ({ repo: r.repo, name: pv.names[k], commits: profile.byRepo[k].slice(0, done).reduce((a, b) => a + b, 0) }))
+      .filter((r) => r.commits > 0)
+      .sort((a, b) => b.commits - a.commits)
+      .slice(0, 8);
+  });
+  const years = $derived(Math.max(1, new Date(model.t1 * 1000).getUTCFullYear() - new Date(model.t0 * 1000).getUTCFullYear() + 1));
+  const busiestYear = $derived(profile.years.reduce((a, b) => (b.commits > a.commits ? b : a), profile.years[0]));
+
+  let frame = 0;
+  let last = 0;
+  function tick(now: number) {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    progress = Math.min(1, progress + dt / duration);
+    if (progress >= 1) {
+      playing = false;
+      return;
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  $effect(() => {
+    if (!playing) return;
+    last = 0;
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  });
+  onDestroy(() => cancelAnimationFrame(frame));
+
+  function toggle() {
+    if (!playing && progress >= 1) progress = 0;
+    playing = !playing;
+  }
+
+  let onScreen = $state(true);
+  $effect(() => {
+    if (!section || typeof IntersectionObserver === 'undefined') return;
+    const seen = new IntersectionObserver((entries) => (onScreen = entries.some((e) => e.isIntersecting)));
+    seen.observe(section);
+    return () => seen.disconnect();
+  });
+  $effect(() => {
+    void view;
+    stage.view = view;
+    stage.reset();
+  });
+  $effect(() => {
+    const c = canvas, w = width, h = height, s = stage;
+    if (!c || !w || !onScreen) return;
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    c.width = Math.round(w * ratio);
+    c.height = Math.round(h * ratio);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    let raf = 0;
+    const draw = (now: number) => {
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      untrack(() => s.draw(ctx, { x: 0, y: 0, w, h }, t, now, { theme: dark ? 'dark' : 'light', ending: progress >= 1, duration }));
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  });
+
+  function scrubFromPointer(e: PointerEvent) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    progress = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+  }
+  function chartDown(e: PointerEvent) {
+    playing = false;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    scrubFromPointer(e);
+  }
+  function chartMove(e: PointerEvent) {
+    if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) scrubFromPointer(e);
+  }
+
+  let copied = $state(false);
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
+    } catch {
+      copied = false;
+    }
+  }
+</script>
+
+<section class="player" bind:this={section} aria-label="Replay of {profile.login} on GitHub">
+  <div class="intro">
+    <h1 class="who">{profile.login}{#if profile.name && profile.name !== profile.login} <span>{profile.name}</span>{/if}</h1>
+    <p class="meta">
+      On GitHub since {monthYear(profile.createdAt)} · {fmt(profile.publicRepos)} public {profile.publicRepos === 1 ? 'repo' : 'repos'}
+      · {compact(profile.stars)} {profile.stars === 1 ? 'star' : 'stars'} on them · {compact(profile.followers)} {profile.followers === 1 ? 'follower' : 'followers'}
+    </p>
+    <div class="now">
+      <span class="count" data-testid="count">{fmt(row.files)} {row.files === 1 ? 'commit' : 'commits'}</span>
+      <span class="when" data-testid="when">by {monthYear(row.at)}</span>
+    </div>
+    <p class="caption" data-testid="caption">
+      {#if caption}
+        {#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}
+      {:else}&nbsp;{/if}
+    </p>
+  </div>
+
+  <div class="story">
+    <div class="views" role="group" aria-label="View">
+      <button aria-pressed={view === 'ticker'} onclick={() => (view = 'ticker')}>Live ticker</button>
+      <button aria-pressed={view === 'graph'} onclick={() => (view = 'graph')}>Graph</button>
+    </div>
+    <div class="chart" bind:clientWidth={width} onpointerdown={chartDown} onpointermove={chartMove} role="presentation">
+      <canvas bind:this={canvas} style="height: {height}px" aria-hidden="true"></canvas>
+      <p class="vh">{view === 'ticker' ? 'Commits over time, stacked by repo.' : 'The repos as a graph around the person, grouped by organisation.'} The repo list beside it has the same numbers.</p>
+    </div>
+    <div class="controls">
+      <button class="play" onclick={toggle} aria-label={playing ? 'Pause' : progress >= 1 ? 'Play again' : 'Play'}>
+        {#if playing}
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="8.5" y="1" width="3.5" height="12" rx="1" fill="currentColor"/></svg>
+        {:else if progress >= 1}
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v3h3"/></svg>
+        {:else}
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>
+        {/if}
+      </button>
+      <input class="scrub" type="range" min="0" max="1000" step="1" value={Math.round(progress * 1000)}
+        oninput={(e) => { playing = false; progress = Number(e.currentTarget.value) / 1000; }}
+        aria-label="Position in the replay" aria-valuetext={monthYear(t)} style="--p: {progress * 100}%" />
+      <span class="time">{clock(progress * duration)} / {clock(duration)}</span>
+    </div>
+  </div>
+
+  <aside class="side">
+    <h2>Most commits by {monthYear(row.at)}</h2>
+    <ol class="rows">
+      {#each leaders as r (r.repo)}
+        <li><span class="name" title={r.repo}>{r.name}</span><span class="n">{fmt(r.commits)}</span></li>
+      {/each}
+    </ol>
+
+    <h2>In {years} {years === 1 ? 'year' : 'years'}</h2>
+    <dl class="totals">
+      <div><dt>commits</dt><dd>{fmt(profile.totals.commits)}</dd></div>
+      <div><dt>pull requests</dt><dd>{fmt(profile.totals.pullRequests)}</dd></div>
+      <div><dt>issues</dt><dd>{fmt(profile.totals.issues)}</dd></div>
+      <div><dt>reviews</dt><dd>{fmt(profile.totals.reviews)}</dd></div>
+      <div><dt>repos committed to</dt><dd>{fmt(profile.committed.length)}</dd></div>
+      {#if busiestYear}<div><dt>busiest year</dt><dd>{busiestYear.year}</dd></div>{/if}
+    </dl>
+
+    <div class="actions">
+      <button class="btn" onclick={copyLink}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
+        {copied ? 'Link copied' : 'Copy link'}
+      </button>
+      <span class="vh" role="status">{copied ? 'Link copied' : ''}</span>
+    </div>
+
+    <p class="foot">
+      The same numbers as the green squares on GitHub: public work only.
+      {#if profile.totals.private}{fmt(profile.totals.private)} private contributions are counted in GitHub's totals but have no names.{/if}
+      {#if profile.totals.unplaced}{fmt(profile.totals.unplaced)} commits from very busy weeks are in the totals but not in the replay.{/if}
+      {note}
+    </p>
+  </aside>
+</section>
+
+<style>
+  .player { display: grid; gap: 0; }
+  .who { font-size: 24px; font-weight: 700; margin: 0; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .who span { font-weight: 400; color: var(--muted); }
+  .meta { color: var(--muted); font-size: 14px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+  .now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 22px; }
+  .count { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .caption { font-size: 22px; line-height: 1.3; font-weight: 500; margin: 10px 0 8px; max-width: 32ch; min-height: 2.6em; text-wrap: balance; }
+  .caption code { font: 600 0.9em ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+  .views { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); margin: 4px 0 10px; }
+  .views button { height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .views button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
+  .chart { margin: 4px 0 0; touch-action: pan-y; cursor: ew-resize; user-select: none; }
+  .chart canvas { display: block; width: 100%; }
+  .controls { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; margin-top: 8px; }
+  .play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--ink); color: var(--surface); display: grid; place-items: center; cursor: pointer; }
+  .time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .scrub { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; cursor: pointer; }
+  .scrub::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--p), var(--hair) var(--p)); }
+  .scrub::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--p), var(--hair) var(--p)); }
+  .scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); }
+  .scrub::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); }
+  h2 { font-size: 15px; font-weight: 600; margin: 28px 0 10px; }
+  .rows { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
+  .totals div { display: grid; gap: 2px; }
+  .totals dt { color: var(--muted); font-size: 13px; order: 2; }
+  .totals dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; order: 1; }
+  .actions { display: grid; gap: 10px; margin-top: 24px; }
+  .btn { height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13px; margin: 18px 0 0; }
+  @media (min-width: 960px) {
+    .player { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto 1fr; column-gap: 56px; }
+    .intro, .story { grid-column: 1; }
+    .story { align-self: start; }
+    .side { grid-column: 2; grid-row: 1 / 3; padding-top: 4px; }
+    .side h2:first-child { margin-top: 0; }
+    .count { font-size: 48px; }
+    .caption { font-size: 26px; }
+  }
+</style>

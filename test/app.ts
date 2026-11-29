@@ -8,6 +8,9 @@ import { onRequestGet as card } from '../functions/api/card/[owner]/[file]';
 import { onRequestGet as og } from '../functions/api/og/[owner]/[file]';
 import { onRequestGet as saved } from '../functions/api/saved/[owner]/[name]';
 import { onRequestGet as page } from '../functions/[owner]/[name]';
+import { onRequestGet as profileStart } from '../functions/api/profile/[login]';
+import { onRequestGet as profileYear } from '../functions/api/profile/[login]/[year]';
+import { onRequestPost as profileStore } from '../functions/api/profile/index';
 import type { Env } from '../server/env';
 import type { Api } from '../src/lib/build';
 
@@ -24,7 +27,16 @@ export function apiFor(env: Env, log: string[] = []): Api {
     const c = /^\/api\/(card|og)\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     const s = /^\/api\/saved\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     const p = /^\/([^/]+)\/([^/]+)$/.exec(url.pathname);
-    if (c) {
+    const py = /^\/api\/profile\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+    const ps = /^\/api\/profile\/([^/]+)$/.exec(url.pathname);
+    if (py) {
+      handler = profileYear as Handler;
+      params = { login: decodeURIComponent(py[1]), year: py[2] };
+    } else if (url.pathname === '/api/profile' && request.method === 'POST') handler = profileStore as Handler;
+    else if (ps) {
+      handler = profileStart as Handler;
+      params = { login: decodeURIComponent(ps[1]) };
+    } else if (c) {
       handler = (c[1] === 'card' ? card : og) as Handler;
       params = { owner: decodeURIComponent(c[2]), file: decodeURIComponent(c[3]) };
     } else if (s) {

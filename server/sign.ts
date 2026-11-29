@@ -26,7 +26,7 @@ function fromHex(hex: string): Uint8Array | null {
   return out;
 }
 
-export async function sign(token: string, header: Header, data: object = {}): Promise<Signed> {
+export async function sign(token: string, header: Header | object, data: object = {}): Promise<Signed> {
   const body = encodePiece(header, data);
   const sig = await crypto.subtle.sign('HMAC', await keyFor(token), new TextEncoder().encode(body));
   return { body, sig: toHex(sig) };

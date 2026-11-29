@@ -108,3 +108,34 @@ export async function watchBlocked(page: Page) {
 }
 
 export const blocked = (page: Page) => page.evaluate(() => (window as unknown as { blocked: string[] }).blocked);
+
+export interface FakeYear {
+  year: number;
+  repos: [string, number[]][];
+  pullRequests?: number;
+}
+
+/** A person's pieces as the server would hand them out: who they are, then a piece per year. */
+export function fakeProfile(login: string, years: FakeYear[], readAt = headAt) {
+  const user = {
+    kind: 'user', login, name: null, createdAt: Date.UTC(years[0].year, 0, 1) / 1000, followers: 3, publicRepos: 2,
+    repos: [{ name: 'notes', createdAt: Date.UTC(years[0].year, 0, 1) / 1000, stars: 7, forks: 0, fork: false, language: null }],
+    years: years.map((y) => y.year), readAt,
+  };
+  const yearPieces = years.map((y) => ({
+    header: { kind: 'year', login, year: y.year, readAt, commits: y.repos.reduce((s, [, w]) => s + w.reduce((a, b) => a + b, 0), 0), pullRequests: y.pullRequests ?? 0, issues: 0, reviews: 0, private: 0, unplaced: 0 },
+    data: { repos: y.repos },
+  }));
+  return { user, pieces: [{ header: user, data: {} }, ...yearPieces].map((p) => ({ body: encodePiece(p.header as Header, p.data), sig: '0'.repeat(64) })) };
+}
+
+/** Serves a profile build: the start, each year, and the save. */
+export async function serveProfile(page: Page, login: string, years: FakeYear[]) {
+  const { user, pieces } = fakeProfile(login, years);
+  await page.route(`**/api/profile/${login}`, (route) => route.fulfill({ json: { status: 'build', user, piece: pieces[0] } }));
+  await page.route(`**/api/profile/${login}/*`, (route) => {
+    const y = Number(new URL(route.request().url()).pathname.split('/').pop());
+    route.fulfill({ json: { piece: pieces[1 + years.findIndex((x) => x.year === y)] } });
+  });
+  await page.route('**/api/profile', (route) => route.fulfill({ json: { saved: true } }));
+}
