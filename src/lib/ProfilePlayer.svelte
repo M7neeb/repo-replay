@@ -10,7 +10,7 @@
 
   const pv = $derived(profileView(profile));
   const model = $derived(pv.model);
-  const duration = $derived(durationFor(profile.totals.commits));
+  const duration = $derived(durationFor(pv.model.t1 - pv.model.t0, profile.totals.commits));
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let progress = $state(reduceMotion ? 1 : 0);

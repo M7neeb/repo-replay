@@ -1,10 +1,14 @@
 import { rowAt, type ChartModel, type ChartRow } from '../../shared/chart';
 import type { Moment } from '../../shared/replay';
 
-/** 30 s for a small project, up to 60 s for a very long history, so people watch to the end. */
-export function durationFor(commits: number): number {
-  const scale = Math.min(1, Math.max(0, Math.log10(Math.max(commits, 10)) - 1) / 4);
-  return Math.round(30 + 30 * scale);
+/**
+ * How long a replay plays, in seconds: about 10 for a few days of history, 19 for a year, 27 for ten
+ * years, a little more for a very busy project, and never over 40, so people watch to the end.
+ */
+export function durationFor(span: number, commits: number): number {
+  const months = Math.max(0, span) / (30.44 * 86400);
+  const busy = 3 * Math.log10(1 + Math.max(0, commits) / 1000);
+  return Math.round(Math.min(40, Math.max(10, 10 + 8 * Math.log10(1 + months) + busy)));
 }
 
 /** Playback runs at an even pace through calendar time. */

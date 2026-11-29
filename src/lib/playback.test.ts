@@ -3,11 +3,18 @@ import { captionParts, clock, compact, durationFor, momentAt, readmeSnippet, sta
 import { chartModel } from '../../shared/chart';
 import { makeReplay } from '../../test/replays';
 
-it('plays for 30 to 60 seconds whatever the size of the project', () => {
-  expect(durationFor(3)).toBe(30);
-  expect(durationFor(100)).toBeGreaterThan(30);
-  expect(durationFor(11_549)).toBeLessThanOrEqual(60);
-  expect(durationFor(1_509_040)).toBe(60);
+it('plays for 10 to 40 seconds, longer for longer histories', () => {
+  const DAY = 86400, YEAR = 365 * DAY;
+  // a repo a few days old is over in about ten seconds
+  expect(durationFor(3 * DAY, 20)).toBe(10);
+  // longer histories take longer, but not in proportion
+  expect(durationFor(YEAR, 300)).toBeGreaterThan(durationFor(30 * DAY, 300));
+  expect(durationFor(10 * YEAR, 11_549)).toBeGreaterThan(durationFor(YEAR, 300));
+  expect(durationFor(10 * YEAR, 11_549)).toBeLessThanOrEqual(32);
+  // twenty years and a million and a half commits is about as long as it gets, and never past forty
+  expect(durationFor(21 * YEAR, 1_509_040)).toBeGreaterThanOrEqual(38);
+  expect(durationFor(60 * YEAR, 50_000_000)).toBe(40);
+  expect(durationFor(0, 0)).toBe(10);
 });
 
 it('moves evenly through the calendar and stays inside it', () => {

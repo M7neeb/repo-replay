@@ -7,7 +7,8 @@ link instead and watch what that person built, year by year.
 
 **[repo-replay.pages.dev](https://repo-replay.pages.dev)**
 
-A replay plays the project's history in 30 to 60 seconds, in two views you can switch between:
+A replay plays the project's history in 10 to 40 seconds, longer for longer histories, in two views
+you can switch between:
 
 - **Live ticker**: the files, stacked by top-level folder, with the camera following the newest
   commit and the scale growing with the project. At the end it pulls back to show everything.

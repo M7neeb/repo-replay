@@ -182,7 +182,8 @@ test('save video makes an MP4 of the replay', async ({ page }) => {
   const download = page.getByRole('link', { name: 'Download the video' });
   const share = page.getByRole('button', { name: 'Save or share the video' });
   await expect(download.or(share)).toBeVisible({ timeout: 170_000 });
-  await expect(page.getByText(/MP4, [\d.]+ MB, 0:34 long/)).toBeVisible();
+  // ten years of history plays for 27 s, plus a second at the start and three at the end
+  await expect(page.getByText(/MP4, [\d.]+ MB, 0:31 long/)).toBeVisible();
   const head = await page.evaluate(async () => {
     const a = document.querySelector<HTMLAnchorElement>('.video a[download]');
     if (!a) return null;

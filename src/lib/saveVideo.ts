@@ -22,8 +22,8 @@ export function progressAtFrame(frame: number, duration: number): number {
   return Math.min(1, Math.max(0, (frame / FPS - LEAD) / duration));
 }
 
-export function frameCount(commits: number): number {
-  return Math.ceil((LEAD + durationFor(commits) + HOLD) * FPS);
+export function frameCount(duration: number): number {
+  return Math.ceil((LEAD + duration + HOLD) * FPS);
 }
 
 export async function canSaveVideo(): Promise<boolean> {
@@ -51,11 +51,11 @@ export async function makeVideo(
   output.addVideoTrack(source, { frameRate: FPS });
   await output.start();
 
-  const duration = durationFor(commits);
+  const duration = durationFor(model.t1 - model.t0, commits);
   const stage = new Stage(opts.data);
   stage.view = opts.view;
   const frame = { model, stage, commits, theme: opts.theme, duration };
-  const total = frameCount(commits);
+  const total = frameCount(duration);
   try {
     for (let i = 0; i < total; i++) {
       opts.signal?.throwIfAborted();

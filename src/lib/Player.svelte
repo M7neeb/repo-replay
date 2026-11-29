@@ -12,7 +12,7 @@
 
   const moments = $derived(replay.moments.length ? replay.moments : findMoments(replay));
   const model = $derived(chartModel(replay, moments));
-  const duration = $derived(durationFor(replay.repo.commits));
+  const duration = $derived(durationFor(replay.repo.headAt - replay.repo.firstAt, replay.repo.commits));
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // people who ask for less motion get the finished chart and can press play themselves
