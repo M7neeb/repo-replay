@@ -321,37 +321,81 @@ function colours(theme: ThemeName) {
   return (model: ChartModel, k: number) => (k === model.series.length ? th.other : th.series[k]);
 }
 
-/** Shared drawing of grid, bands, edges and milestones. `wrap(at, svg)` decides when a milestone shows. */
-function drawChart(model: ChartModel, L: Layout, theme: ThemeName, wrap: (at: number, svg: string) => string, clip?: string): { base: string; flags: string } {
+/** How a milestone part shows: extra classes, and attributes (a still card hides what hasn't happened yet). */
+export type Reveal = (at: number, part: 'lead' | 'dot' | 'label') => { c: string; a: string };
+
+/** Shared drawing of grid, bands, edges and milestones. `reveal` decides when each milestone part shows. */
+function drawChart(model: ChartModel, L: Layout, theme: ThemeName, reveal: Reveal): { grid: string; data: string; flags: string } {
   const th = THEMES[theme];
   const col = colours(theme);
-  let out = '';
+  let grid = '';
   for (const g of L.grid) {
-    out += `<line x1="${L.plot.x}" x2="${L.plot.x + L.plot.w}" y1="${g.y.toFixed(1)}" y2="${g.y.toFixed(1)}" class="gr" stroke="${th.grid}"/>`;
-    out += `<text x="${L.plot.x - 10}" y="${(g.y + 5).toFixed(1)}" font-size="14" text-anchor="end" class="m">${g.label}</text>`;
+    grid += `<line x1="${L.plot.x}" x2="${L.plot.x + L.plot.w}" y1="${g.y.toFixed(1)}" y2="${g.y.toFixed(1)}" class="gr" stroke="${th.grid}"/>`;
+    grid += `<text x="${L.plot.x - 10}" y="${(g.y + 5).toFixed(1)}" font-size="14" text-anchor="end" class="m">${g.label}</text>`;
   }
   const baseY = L.plot.y + L.plot.h + 0.5;
-  out += `<line x1="${L.plot.x}" x2="${L.plot.x + L.plot.w}" y1="${baseY}" y2="${baseY}" class="ax" stroke="${th.faint}"/>`;
+  grid += `<line x1="${L.plot.x}" x2="${L.plot.x + L.plot.w}" y1="${baseY}" y2="${baseY}" class="ax" stroke="${th.faint}"/>`;
   for (const y of L.years) {
-    out += `<line x1="${y.x.toFixed(1)}" x2="${y.x.toFixed(1)}" y1="${L.plot.y + L.plot.h}" y2="${L.plot.y + L.plot.h + 4}" class="ax" stroke="${th.faint}"/>`;
-    out += `<text x="${y.x.toFixed(1)}" y="${L.plot.y + L.plot.h + 22}" font-size="15" text-anchor="middle" class="m">${y.label}</text>`;
+    grid += `<line x1="${y.x.toFixed(1)}" x2="${y.x.toFixed(1)}" y1="${L.plot.y + L.plot.h}" y2="${L.plot.y + L.plot.h + 4}" class="ax" stroke="${th.faint}"/>`;
+    grid += `<text x="${y.x.toFixed(1)}" y="${L.plot.y + L.plot.h + 22}" font-size="15" text-anchor="middle" class="m">${y.label}</text>`;
   }
-  let data = '';
-  for (const b of L.bands) data += `<polygon points="${b.points}" class="band ${slot(model, b.key)}" fill="${col(model, b.key)}" fill-opacity="${th.fill}"/>`;
+  // each band fades towards the baseline, so the stack reads as layers and the top edges carry the colour
+  let data = '<defs>';
+  for (const b of L.bands) {
+    const c = col(model, b.key);
+    data += `<linearGradient id="f${b.key}" gradientUnits="userSpaceOnUse" x1="0" y1="${L.plot.y}" x2="0" y2="${L.plot.y + L.plot.h}"><stop offset="0" stop-color="${c}" stop-opacity="${(th.fill * 1.5).toFixed(2)}"/><stop offset="1" stop-color="${c}" stop-opacity="${(th.fill * 0.45).toFixed(2)}"/></linearGradient>`;
+  }
+  data += '</defs>';
+  for (const b of L.bands) data += `<polygon points="${b.points}" class="band ${slot(model, b.key)}" fill="url(#f${b.key})"/>`;
   for (const e of L.edges) {
     data += `<polyline points="${e.points}" class="gap" fill="none" stroke="${th.surface}" stroke-width="4" stroke-linejoin="round"/>`;
     data += `<polyline points="${e.points}" class="edge ${slot(model, e.key)}" fill="none" stroke="${col(model, e.key)}" stroke-width="2" stroke-linejoin="round"/>`;
   }
-  out += clip ? `<g clip-path="url(#${clip})">${data}</g>` : data;
   let lines = '', dots = '', labels = '';
   for (const f of L.flags) {
-    lines += wrap(f.at, `<line x1="${f.x.toFixed(1)}" x2="${f.x.toFixed(1)}" y1="${f.ly + 5}" y2="${(f.y - 5).toFixed(1)}" class="lead" stroke="${th.muted}" stroke-opacity="0.7"/>`);
-    dots += wrap(f.at, `<circle cx="${f.x.toFixed(1)}" cy="${f.y.toFixed(1)}" r="4.5" class="dot" fill="${th.ink}" stroke="${th.surface}" stroke-width="2"/>`);
+    // drawn from the dot up to its label, so it can grow out of the line
+    const l = reveal(f.at, 'lead'), d = reveal(f.at, 'dot'), t = reveal(f.at, 'label');
+    lines += `<line x1="${f.x.toFixed(1)}" x2="${f.x.toFixed(1)}" y1="${(f.y - 5).toFixed(1)}" y2="${f.ly + 5}" pathLength="1" class="lead${l.c}" stroke="${th.muted}" stroke-opacity="0.7"${l.a}/>`;
+    dots += `<circle cx="${f.x.toFixed(1)}" cy="${f.y.toFixed(1)}" r="4.5" class="dot${d.c}" fill="${th.ink}" stroke="${th.surface}" stroke-width="2"${d.a}/>`;
     const tx = f.anchor === 'end' ? f.x - 6 : f.x + 6;
-    labels += wrap(f.at, `<text x="${tx.toFixed(1)}" y="${f.ly}" font-size="16" text-anchor="${f.anchor}" class="i h"><tspan font-weight="600">${esc(f.when)}</tspan>${f.text ? `<tspan class="m"> ${esc(f.text)}</tspan>` : ''}</text>`);
+    labels += `<text x="${tx.toFixed(1)}" y="${f.ly}" font-size="16" text-anchor="${f.anchor}" class="i h${t.c}"${t.a}><tspan font-weight="600">${esc(f.when)}</tspan>${f.text ? `<tspan class="m"> ${esc(f.text)}</tspan>` : ''}</text>`;
   }
-  return { base: out, flags: lines + dots + labels };
+  return { grid, data, flags: lines + dots + labels };
 }
+
+/** The ease the cards arrive with: quick, then settling. */
+export const ARRIVE = 'cubic-bezier(0.16,1,0.3,1)';
+
+/**
+ * Keyframes that bring something in at loop fraction `a` over `d`: from `from` to `to`, holding `to` to the
+ * end of the loop. `mid` is an optional stop halfway (a small overshoot).
+ */
+export function enterCss(name: string, loop: number, a: number, d: number, from: string, to: string, mid?: string): string {
+  const b = Math.min(a + d, 1);
+  // nothing before the start when it starts the loop: a repeated 0% leaves a ghost of it in Chrome
+  return `@keyframes ${name}{${a > 0.0001 ? `0%,${keyPct(a - 0.0001)}{${from}}` : ''}${keyPct(a)}{${from};animation-timing-function:${ARRIVE}}${mid ? `${keyPct(a + (b - a) * 0.45)}{${mid}}` : ''}${keyPct(b)},100%{${to}}}.${name}{animation:${name} ${loop}s linear infinite}`;
+}
+
+/**
+ * One count's stretch of the loop, a to b: it rises into place, and just before the next one is due it
+ * rises away, so the numbers roll like a counter and two are never on screen together.
+ */
+export function countCss(name: string, loop: number, a: number, b?: number): string {
+  const gap = (b ?? 1) - a;
+  const rin = Math.min(0.012, gap * 0.4), rout = Math.min(0.008, gap * 0.3);
+  const enter = `${keyPct(a)}{opacity:0;transform:translateY(10px);animation-timing-function:${ARRIVE}}${keyPct(a + rin)}{opacity:1;transform:translateY(0)}`;
+  const before = a > 0.0001 ? `0%,${keyPct(a - 0.0001)}{opacity:0}` : '';
+  const frames = b === undefined
+    ? `${before}${enter}100%{opacity:1;transform:translateY(0)}`
+    : `${before}${enter}${keyPct(b - rout)}{opacity:1;transform:translateY(0)}${keyPct(b - 0.0001)}{opacity:0;transform:translateY(-8px)}${keyPct(b)},100%{opacity:0}`;
+  return `@keyframes ${name}{${frames}}.${name}{animation:${name} ${loop}s linear infinite}`;
+}
+
+/** The finished card dims away in the last half second of the loop, so it starts over without a jump. */
+export const fadeCss = (loop: number) => {
+  const out = keyPct(1 - 0.45 / loop);
+  return `@keyframes fo{0%,${out}{opacity:1}100%{opacity:0}}.fo{animation:fo ${loop}s ease-in infinite}`;
+};
 
 function baseCss(theme: ThemeName) {
   const th = THEMES[theme];
@@ -422,42 +466,79 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
   const at = opts.at ?? (opts.speed === 'still' ? 1 : undefined);
   const frozen = at !== undefined;
   const nowT = frozen ? model.t0 + (at as number) * (model.t1 - model.t0) : model.t1;
-  const frac = (t: number) => ((t - model.t0) / (model.t1 - model.t0)) * (DRAW / LOOP);
+  const D = DRAW / LOOP;
+  // the playhead moves fast through the early years and slows as it reaches today: x = ease(time)
+  const ease = (u: number) => 0.45 * u + 0.55 * (1 - (1 - u) ** 3);
+  const unease = (x: number) => {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < x) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  };
+  const frac = (t: number) => unease(Math.min(1, Math.max(0, (t - model.t0) / (model.t1 - model.t0)))) * D;
   let css = baseCss(opts.theme);
   let n = 0;
   // shown for only part of the loop; with motion turned off these must stay hidden
-  const passing: string[] = ['ph'];
-  const pct = (x: number) => `${Math.min(100, Math.max(0, x * 100)).toFixed(2)}%`;
-  // visible from loop fraction a until b (to the end of the loop when b is undefined)
-  const show = (a: number, b?: number) => {
-    if (frozen) {
-      const f = frac(nowT);
-      return f >= a - 1e-9 && f < (b ?? 2) ? '' : ' opacity="0"';
-    }
+  const passing: string[] = ['ph', 'pu'];
+  const pct = keyPct;
+  // a still card: is loop fraction a (to b) showing at the frozen moment?
+  const now = frozen ? frac(nowT) : 0;
+  const stillShows = (a: number, b?: number) => now >= a - 1e-9 && now < (b ?? 2);
+  const reveal: Reveal = (t, part) => {
+    const a = frac(t);
+    if (frozen) return { c: '', a: stillShows(a) ? '' : ' opacity="0"' };
     const name = `w${n++}`;
-    if (b !== undefined) passing.push(name);
-    css += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)}{opacity:1}${b !== undefined ? `${pct(b - 0.0001)}{opacity:1}${pct(b)},100%{opacity:0}` : '100%{opacity:1}'}}.${name}{animation:${name} ${LOOP}s linear infinite}`;
-    return ` class="${name}"`;
+    if (part === 'dot') css += enterCss(name, LOOP, a, 0.03, 'opacity:0;transform:scale(0)', 'opacity:1;transform:scale(1)', 'opacity:1;transform:scale(1.5)') + `.${name}{transform-box:fill-box;transform-origin:center}`;
+    else if (part === 'lead') css += enterCss(name, LOOP, a, 0.035, 'stroke-dasharray:1;stroke-dashoffset:1', 'stroke-dasharray:1;stroke-dashoffset:0');
+    else css += enterCss(name, LOOP, a + 0.012, 0.035, 'opacity:0;transform:translateY(6px)', 'opacity:1;transform:translateY(0)');
+    return { c: ` ${name}`, a: '' };
   };
-  const wrap = (at: number, s: string) => `<g${show(frac(at))}>${s}</g>`;
-  const drawn = drawChart(shown, L, opts.theme, wrap);
-  let body = drawn.base;
+  const drawn = drawChart(shown, L, opts.theme, reveal);
 
+  // the top of the stack, as drawn, to put the playhead's dot on
+  const xs = model.rows.map((r) => L.X(r.at));
+  const ridge = smoothRun(xs, model.rows.map((r) => L.Y(r.files)));
+  const ridgeAt = (x: number) => {
+    let k = 0;
+    while (k < ridge.length - 1 && ridge[k + 1][0] < x) k++;
+    const [x0, y0] = ridge[k], [x1, y1] = ridge[Math.min(k + 1, ridge.length - 1)];
+    return x1 === x0 ? y1 : y0 + ((y1 - y0) * (Math.min(Math.max(x, x0), x1) - x0)) / (x1 - x0);
+  };
+  const endX = L.plot.x + L.plot.w, endY = L.Y(model.rows[model.rows.length - 1].files);
+
+  let data = drawn.data;
   const top = L.plot.y - 4, coverH = L.plot.h + 5, coverW = L.plot.w + 4;
   if (frozen) {
     const x = L.X(nowT);
     if ((at as number) < 1) {
-      body += `<rect x="${x.toFixed(1)}" y="${top}" width="${(L.plot.x + L.plot.w - x + 4).toFixed(1)}" height="${coverH}" fill="${th.surface}"/>`;
-      body += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5"/>`;
+      data += `<rect x="${x.toFixed(1)}" y="${top}" width="${(endX - x + 4).toFixed(1)}" height="${coverH}" fill="${th.surface}"/>`;
+      data += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5"/>`;
     }
   } else {
-    const d = pct(DRAW / LOOP);
-    css += `@keyframes cv{0%{transform:translateX(0)}${d},100%{transform:translateX(${coverW}px)}}.cv{animation:cv ${LOOP}s linear infinite}`;
-    css += `@keyframes ph{0%,${pct(DRAW / LOOP - 0.005)}{opacity:1}${d},100%{opacity:0}}.ph{animation:ph ${LOOP}s linear infinite}`;
-    body += `<g class="cv"><rect x="${L.plot.x}" y="${top}" width="${coverW}" height="${coverH}" fill="${th.surface}"/><line class="ph" x1="${L.plot.x}" x2="${L.plot.x}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5"/></g>`;
+    // the cover slides off the chart along the eased path; the dot rides the top of the stack with it
+    const STEPS = 48;
+    let cv = '', hy = '';
+    for (let i = 0; i <= STEPS; i++) {
+      const u = i / STEPS, x = ease(u);
+      cv += `${pct(u * D)}{transform:translateX(${(x * coverW).toFixed(1)}px)}`;
+      hy += `${pct(u * D)}{transform:translateY(${ridgeAt(L.plot.x + x * L.plot.w).toFixed(1)}px)}`;
+    }
+    css += `@keyframes cv{${cv}100%{transform:translateX(${coverW}px)}}.cv{animation:cv ${LOOP}s linear infinite}`;
+    css += `@keyframes hy{${hy}100%{transform:translateY(${endY.toFixed(1)}px)}}.hy{animation:hy ${LOOP}s linear infinite}`;
+    css += `@keyframes ph{0%,${pct(D - 0.004)}{opacity:1}${pct(D)},100%{opacity:0}}.ph{animation:ph ${LOOP}s linear infinite}`;
+    // when the playhead reaches today it lands: a ring goes out from the last point, which stays marked
+    css += `@keyframes pu{0%,${pct(D - 0.0001)}{opacity:0;transform:scale(1)}${pct(D)}{opacity:0.6;transform:scale(1);animation-timing-function:${ARRIVE}}${pct(Math.min(D + 0.09, 0.97))},100%{opacity:0;transform:scale(4)}}.pu{animation:pu ${LOOP}s linear infinite;transform-box:fill-box;transform-origin:center}`;
+    data += `<g class="cv"><rect x="${L.plot.x}" y="${top}" width="${coverW}" height="${coverH}" fill="${th.surface}"/><g class="ph"><line x1="${L.plot.x}" x2="${L.plot.x}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5" stroke-opacity="0.5"/><g class="hy"><circle cx="${L.plot.x}" cy="0" r="10" fill="${th.ink}" fill-opacity="0.12"/><circle cx="${L.plot.x}" cy="0" r="4.5" fill="${th.ink}" stroke="${th.surface}" stroke-width="2"/></g></g></g>`;
+    data += `<circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="5" fill="none" stroke="${th.ink}" stroke-width="1.5" class="pu" opacity="0"/>`;
   }
+  // the last point stays marked once the playhead has landed there
+  const rest = frozen ? (stillShows(D) ? '' : ' opacity="0"') : (() => {
+    const name = `w${n++}`;
+    css += enterCss(name, LOOP, D, 0.025, 'opacity:0;transform:scale(0)', 'opacity:1;transform:scale(1)') + `.${name}{transform-box:fill-box;transform-origin:center}`;
+    return ` class="${name}"`;
+  })();
+  data += `<circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="4" fill="${th.ink}" stroke="${th.surface}" stroke-width="2"${rest}/>`;
   // milestones go above the cover, so it never hides a dot sitting right at the playhead
-  body += drawn.flags;
+  data += drawn.flags;
 
   const words = wording(model);
   let head = '';
@@ -465,16 +546,34 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
     head += cardTitle(model);
     head += `<text x="28" y="76" font-size="17" class="m">${words.over}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
   }
+  let counts = '';
   if (!hides(opts, 'count')) {
     for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
-      head += `<g${show(a, b)}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
+      let attr: string;
+      if (frozen) attr = stillShows(a, b) ? '' : ' opacity="0"';
+      else {
+        const name = `w${n++}`;
+        if (b !== undefined) passing.push(name);
+        css += countCss(name, LOOP, a, b);
+        attr = ` class="${name}"`;
+      }
+      counts += `<g${attr}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
     }
   }
 
   let ends = '';
   if (!hides(opts, 'labels')) {
-    for (const e of L.ends) ends += `<text x="${L.plot.x + L.plot.w + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="i">${esc(e.label)}<tspan class="m" x="${L.plot.x + L.plot.w + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
-    ends = `<g${show(DRAW / LOOP - 0.001)}>${ends}</g>`;
+    // the names arrive one after another, top to bottom, once the line is drawn
+    [...L.ends].sort((p, q) => p.y - q.y).forEach((e, i) => {
+      let attr = '', cls = 'i';
+      if (frozen) attr = stillShows(D - 0.001) ? '' : ' opacity="0"';
+      else {
+        const name = `w${n++}`;
+        css += enterCss(name, LOOP, D + 0.01 + i * 0.012, 0.04, 'opacity:0;transform:translateX(-8px)', 'opacity:1;transform:translateX(0)');
+        cls += ` ${name}`;
+      }
+      ends += `<text x="${endX + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="${cls}"${attr}>${esc(e.label)}<tspan class="m" x="${endX + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
+    });
   }
 
   const col = colours(opts.theme);
@@ -492,11 +591,15 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
     legend += `<text x="${CARD_W - 28}" y="${H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
   }
 
-  if (!frozen) css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}.cv{transform:translateX(${coverW}px)}${passing.map((c) => `.${c}`).join(',')}{opacity:0}}`;
+  if (!frozen) {
+    css += fadeCss(LOOP);
+    css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}.cv{transform:translateX(${coverW}px)}${passing.map((c) => `.${c}`).join(',')}{opacity:0}}`;
+  }
+  const moving = (s: string) => (frozen ? s : `<g class="fo">${s}</g>`);
   const label = model.person
     ? `${model.name}: commits on GitHub from ${monthYear(model.t0)} to ${monthYear(model.t1)}`
     : `${model.owner}/${model.name}: files in the project from ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${H}" viewBox="0 0 ${CARD_W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style>${cardFrame(opts, CARD_W, H)}${body}${head}${ends}${legend}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${H}" viewBox="0 0 ${CARD_W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style>${cardFrame(opts, CARD_W, H)}${drawn.grid}${moving(data + counts + ends)}${head}${legend}</svg>`;
 }
 
 /** The card for a repo nobody has replayed yet: same frame, one line saying how to make it. */

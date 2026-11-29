@@ -24,7 +24,7 @@ function countsShowing(svg: string, p: number): number {
   for (const g of groups) {
     const body = new RegExp(`@keyframes ${g}\\{(.*?)\\}\\}`).exec(css)![1] + '}';
     const frames: [number, number][] = [];
-    for (const [, sel, op] of body.matchAll(/([\d.%,]+)\{opacity:([\d.]+)\}/g)) {
+    for (const [, sel, op] of body.matchAll(/([\d.%,]+)\{opacity:([\d.]+)[;}]/g)) {
       for (const s of sel.split(',')) frames.push([parseFloat(s), Number(op)]);
     }
     if (opacityAt(frames, p) > 0.02) showing++;

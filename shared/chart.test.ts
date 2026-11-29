@@ -265,8 +265,8 @@ describe('card options', () => {
       expect(svg, style).not.toContain('>repo-replay<');
     }
     expect(cardSvg(model, { theme: 'light', hide: ['labels'] })).not.toContain('dy="18"');
-    expect(cardSvg(model, { theme: 'light', hide: ['milestones'] })).not.toContain('class="lead"');
-    expect(cardSvg(model, { theme: 'light' })).toContain('class="lead"');
+    expect(cardSvg(model, { theme: 'light', hide: ['milestones'] })).not.toContain('class="lead');
+    expect(cardSvg(model, { theme: 'light' })).toContain('class="lead');
   });
 
   it('can leave the background out or draw a border', () => {
@@ -286,5 +286,28 @@ describe('card options', () => {
       for (const y of ys(svg)) expect(y, `${hide}`).toBeLessThanOrEqual(h);
       for (const y of ys(svg)) expect(y, `${hide}`).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('the card animation', () => {
+  const r = svelteLike();
+  const model = chartModel(r, findMoments(r));
+  const cards = [cardSvg(model, { theme: 'light' }), graphCardSvg(model, lightSnapshots(r), [['packages/svelte', 900]], { theme: 'dark' })];
+
+  it('never gives one step of a keyframe list twice, which browsers resolve differently', () => {
+    for (const svg of cards) {
+      for (const [, name, body] of svg.matchAll(/@keyframes (\w+)\{(.*?\})\}/g)) {
+        const offsets = [...body.matchAll(/(?:^|\})([\d.%,]+)\{/g)].flatMap((m) => m[1].split(',')).map((o) => (o === '0%' ? '0.00%' : o));
+        expect(new Set(offsets).size, name).toBe(offsets.length);
+      }
+    }
+  });
+
+  it('keeps the ripples and the playhead out of the still picture', () => {
+    const graph = graphCardSvg(model, lightSnapshots(r), [], { theme: 'light' });
+    for (const ring of graph.matchAll(/<circle[^>]*fill="none"[^>]*>/g)) expect(ring[0]).toContain('opacity="0"');
+    const still = cardSvg(model, { theme: 'light', speed: 'still' });
+    expect(still).not.toContain('class="cv"');
+    expect(still).not.toContain('class="pu"');
   });
 });
