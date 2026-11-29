@@ -1,5 +1,6 @@
 import { rowAt, type ChartModel, type ChartRow } from '../../shared/chart';
 import type { Moment } from '../../shared/replay';
+import { cardQuery, type CardOptions } from '../../shared/cardOptions';
 
 /**
  * How long a replay plays, in seconds: about 10 for a few days of history, 19 for a year, 27 for ten
@@ -56,29 +57,33 @@ export function captionParts(caption: string): { code: boolean; text: string }[]
   return caption.split('`').map((text, i) => ({ code: i % 2 === 1, text })).filter((p) => p.text);
 }
 
-/** Where a README card lives, in either style and theme. */
-export function cardUrl(origin: string, owner: string, name: string, style: 'ticker' | 'graph', dark: boolean): string {
-  const q = [style === 'graph' && 'style=graph', dark && 'theme=dark'].filter(Boolean).join('&');
-  return `${origin}/api/card/${owner}/${name}.svg${q ? `?${q}` : ''}`;
+/** Where a README card lives, with its options (style, theme, speed and the rest). */
+export function cardUrl(origin: string, owner: string, name: string, o: Partial<CardOptions> = {}): string {
+  return `${origin}/api/card/${owner}/${name}.svg${cardQuery(o)}`;
 }
 
-/** The README snippet: the card in GitHub's light and dark themes, linking back to the replay. */
-export function readmeSnippet(origin: string, owner: string, name: string, style: 'ticker' | 'graph' = 'ticker'): string {
+/** A person's card. */
+export function personCardUrl(origin: string, login: string, o: Partial<CardOptions> = {}): string {
+  return `${origin}/api/card/${login}.svg${cardQuery(o)}`;
+}
+
+/**
+ * The README snippet: the card in GitHub's light and dark themes, linking back to the replay. `width` sets
+ * how wide it shows; GitHub keeps the height in proportion.
+ */
+export function snippetFor(card: (o: Partial<CardOptions>) => string, href: string, alt: string, o: Partial<CardOptions> = {}, width?: number): string {
   // & is written as &amp; so the line is valid HTML wherever it's pasted
-  const url = (dark: boolean) => cardUrl(origin, owner, name, style, dark).replace(/&/g, '&amp;');
-  return `<a href="${origin}/${owner}/${name}"><picture><source media="(prefers-color-scheme: dark)" srcset="${url(true)}"><img alt="How ${owner}/${name} grew" src="${url(false)}"></picture></a>`;
+  const url = (dark: boolean) => card({ ...o, dark }).replace(/&/g, '&amp;');
+  return `<a href="${href}"><picture><source media="(prefers-color-scheme: dark)" srcset="${url(true)}"><img alt="${alt}" src="${url(false)}"${width ? ` width="${width}"` : ''}></picture></a>`;
 }
 
-/** A person's card, in either style and theme. */
-export function personCardUrl(origin: string, login: string, style: 'ticker' | 'graph', dark: boolean): string {
-  const q = [style === 'graph' && 'style=graph', dark && 'theme=dark'].filter(Boolean).join('&');
-  return `${origin}/api/card/${login}.svg${q ? `?${q}` : ''}`;
+export function readmeSnippet(origin: string, owner: string, name: string, o: Partial<CardOptions> = {}, width?: number): string {
+  return snippetFor((q) => cardUrl(origin, owner, name, q), `${origin}/${owner}/${name}`, `How ${owner}/${name} grew`, o, width);
 }
 
 /** The line for a profile README (the repo named after the person), linking back to their replay. */
-export function personSnippet(origin: string, login: string, style: 'ticker' | 'graph' = 'ticker'): string {
-  const url = (dark: boolean) => personCardUrl(origin, login, style, dark).replace(/&/g, '&amp;');
-  return `<a href="${origin}/${login}"><picture><source media="(prefers-color-scheme: dark)" srcset="${url(true)}"><img alt="${login} on GitHub, year by year" src="${url(false)}"></picture></a>`;
+export function personSnippet(origin: string, login: string, o: Partial<CardOptions> = {}, width?: number): string {
+  return snippetFor((q) => personCardUrl(origin, login, q), `${origin}/${login}`, `${login} on GitHub, year by year`, o, width);
 }
 
 /** The caption at time t: a recent milestone, else what stands out in the counts. The player and the video share it. */

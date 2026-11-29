@@ -1,4 +1,5 @@
 import type { Moment, Replay, RepoInfo } from './replay';
+import { loopOf, type CardOptions, type CardPart, type CardSpeed } from './cardOptions';
 
 // The growth chart: files in the project over time, stacked by top-level folder, with milestones.
 // One layout feeds both the README card (a self-contained SVG) and the player on the site.
@@ -378,19 +379,49 @@ export function countTicks<T>(rows: T[], start: (row: T) => number): { row: T; a
 
 const CARD_W = 800;
 const CARD_H = 400;
-const LOOP = 12;
-const DRAW = 8.5;
+
+/** How a card looks, from its address. Everything but the theme is optional. */
+export interface CardLook {
+  theme: ThemeName;
+  speed?: CardSpeed;
+  hide?: CardPart[];
+  clear?: boolean;
+  border?: boolean;
+}
+
+/** The frame both card styles share: the background (or none), an optional border, and the room taken off. */
+export function cardFrame(look: CardLook, w: number, h: number): string {
+  const th = THEMES[look.theme];
+  if (look.border) return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="6" fill="${look.clear ? 'none' : th.surface}" stroke="${th.faint}"/>`;
+  return look.clear ? '' : `<rect width="${w}" height="${h}" fill="${th.surface}"/>`;
+}
+
+export const lookOf = (o: CardOptions): CardLook => ({ theme: o.dark ? 'dark' : 'light', speed: o.speed, hide: o.hide, clear: o.clear, border: o.border });
+
+export const hides = (look: CardLook, part: CardPart) => look.hide?.includes(part) ?? false;
+
+/** Room the header takes when it shows: the title on the left, the count on the right. */
+export const HEADER = 64;
+/** Room the key and the credit take at the bottom. */
+export const FOOTER = 36;
 
 /**
  * The README card: one SVG with no scripts or outside files, so GitHub's image proxy can serve it.
- * CSS animation draws the history left to right in 8.5 s and holds it, on a 12 s loop. `at` (0..1)
- * freezes one moment instead, for a still image.
+ * CSS animation draws the history left to right and holds it (8.5 s of a 12 s loop at normal speed).
+ * `at` (0..1) freezes one moment instead, for a still image; speed "still" is the finished card.
  */
-export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number }): string {
+export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): string {
   const th = THEMES[opts.theme];
-  const L = layout(model, { width: CARD_W, top: 92, height: 158, gutter: 188 });
-  const frozen = opts.at !== undefined;
-  const nowT = frozen ? model.t0 + (opts.at as number) * (model.t1 - model.t0) : model.t1;
+  const { loop: LOOP, draw: DRAW } = loopOf(opts.speed);
+  const noHeader = hides(opts, 'title') && hides(opts, 'count');
+  const noFlags = hides(opts, 'milestones');
+  const lift = (noHeader ? HEADER : 0) + (noFlags ? 50 : 0);
+  const H = CARD_H - lift - (hides(opts, 'legend') ? FOOTER : 0);
+  const shown = noFlags ? { ...model, moments: [] } : model;
+  const L = layout(shown, { width: CARD_W, top: 92 - lift, height: 158, gutter: hides(opts, 'labels') ? 28 : 188 });
+  const at = opts.at ?? (opts.speed === 'still' ? 1 : undefined);
+  const frozen = at !== undefined;
+  const nowT = frozen ? model.t0 + (at as number) * (model.t1 - model.t0) : model.t1;
   const frac = (t: number) => ((t - model.t0) / (model.t1 - model.t0)) * (DRAW / LOOP);
   let css = baseCss(opts.theme);
   let n = 0;
@@ -409,14 +440,16 @@ export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number
     return ` class="${name}"`;
   };
   const wrap = (at: number, s: string) => `<g${show(frac(at))}>${s}</g>`;
-  const drawn = drawChart(model, L, opts.theme, wrap);
+  const drawn = drawChart(shown, L, opts.theme, wrap);
   let body = drawn.base;
 
   const top = L.plot.y - 4, coverH = L.plot.h + 5, coverW = L.plot.w + 4;
   if (frozen) {
     const x = L.X(nowT);
-    body += `<rect x="${x.toFixed(1)}" y="${top}" width="${(L.plot.x + L.plot.w - x + 4).toFixed(1)}" height="${coverH}" fill="${th.surface}"/>`;
-    if ((opts.at as number) < 1) body += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5"/>`;
+    if ((at as number) < 1) {
+      body += `<rect x="${x.toFixed(1)}" y="${top}" width="${(L.plot.x + L.plot.w - x + 4).toFixed(1)}" height="${coverH}" fill="${th.surface}"/>`;
+      body += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${L.plot.y - 2}" y2="${L.plot.y + L.plot.h}" stroke="${th.ink}" stroke-width="1.5"/>`;
+    }
   } else {
     const d = pct(DRAW / LOOP);
     css += `@keyframes cv{0%{transform:translateX(0)}${d},100%{transform:translateX(${coverW}px)}}.cv{animation:cv ${LOOP}s linear infinite}`;
@@ -427,45 +460,56 @@ export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number
   body += drawn.flags;
 
   const words = wording(model);
-  let head = cardTitle(model);
-  head += `<text x="28" y="76" font-size="17" class="m">${words.over}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
-  for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
-    head += `<g${show(a, b)}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
+  let head = '';
+  if (!hides(opts, 'title')) {
+    head += cardTitle(model);
+    head += `<text x="28" y="76" font-size="17" class="m">${words.over}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
+  }
+  if (!hides(opts, 'count')) {
+    for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
+      head += `<g${show(a, b)}><text x="${CARD_W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${CARD_W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
+    }
   }
 
   let ends = '';
-  for (const e of L.ends) ends += `<text x="${L.plot.x + L.plot.w + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="i">${esc(e.label)}<tspan class="m" x="${L.plot.x + L.plot.w + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
-  ends = `<g${show(DRAW / LOOP - 0.001)}>${ends}</g>`;
+  if (!hides(opts, 'labels')) {
+    for (const e of L.ends) ends += `<text x="${L.plot.x + L.plot.w + 12}" y="${(e.y + 5).toFixed(1)}" font-size="16" class="i">${esc(e.label)}<tspan class="m" x="${L.plot.x + L.plot.w + 12}" dy="18">${fmt(e.value)}</tspan></text>`;
+    ends = `<g${show(DRAW / LOOP - 0.001)}>${ends}</g>`;
+  }
 
   const col = colours(opts.theme);
   let legend = '';
-  let lx = 28;
-  for (let k = 0; k <= model.series.length; k++) {
-    if (model.rows.every((r) => r.v[k] === 0)) continue;
-    const label = k === model.series.length ? 'other' : words.part(model.series[k]);
-    const w = 18 + label.length * 8 + 18;
-    if (lx + w > CARD_W - 130) break;
-    legend += `<rect x="${lx}" y="${CARD_H - 41}" width="12" height="12" rx="3" fill="${col(model, k)}"/><text x="${lx + 18}" y="${CARD_H - 30}" font-size="15" class="m">${esc(label)}</text>`;
-    lx += w;
+  if (!hides(opts, 'legend')) {
+    let lx = 28;
+    for (let k = 0; k <= model.series.length; k++) {
+      if (model.rows.every((r) => r.v[k] === 0)) continue;
+      const label = k === model.series.length ? 'other' : words.part(model.series[k]);
+      const w = 18 + label.length * 8 + 18;
+      if (lx + w > CARD_W - 130) break;
+      legend += `<rect x="${lx}" y="${H - 41}" width="12" height="12" rx="3" fill="${col(model, k)}"/><text x="${lx + 18}" y="${H - 30}" font-size="15" class="m">${esc(label)}</text>`;
+      lx += w;
+    }
+    legend += `<text x="${CARD_W - 28}" y="${H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
   }
-  legend += `<text x="${CARD_W - 28}" y="${CARD_H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
 
-  css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}.cv{transform:translateX(${coverW}px)}${passing.map((c) => `.${c}`).join(',')}{opacity:0}}`;
+  if (!frozen) css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}.cv{transform:translateX(${coverW}px)}${passing.map((c) => `.${c}`).join(',')}{opacity:0}}`;
   const label = model.person
     ? `${model.name}: commits on GitHub from ${monthYear(model.t0)} to ${monthYear(model.t1)}`
     : `${model.owner}/${model.name}: files in the project from ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style><rect width="${CARD_W}" height="${CARD_H}" fill="${th.surface}"/>${body}${head}${ends}${legend}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${H}" viewBox="0 0 ${CARD_W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style>${cardFrame(opts, CARD_W, H)}${body}${head}${ends}${legend}</svg>`;
 }
 
 /** The card for a repo nobody has replayed yet: same frame, one line saying how to make it. */
-export function placeholderSvg(owner: string, name: string, theme: ThemeName, site: string, person = false): string {
-  const th = THEMES[theme];
+export function placeholderSvg(owner: string, name: string, look: CardLook, site: string, person = false): string {
+  const th = THEMES[look.theme];
   const who = person ? name : `${owner}/${name}`;
   const label = `${who} on repo-replay`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${baseCss(theme)}</style><rect width="${CARD_W}" height="${CARD_H}" fill="${th.surface}"/>`
-    + cardTitle({ owner, name, person })
-    + `<line x1="66" x2="${CARD_W - 28}" y1="${CARD_H - 71.5}" y2="${CARD_H - 71.5}" stroke="${th.faint}"/>`
-    + `<text x="${CARD_W / 2}" y="194" font-size="20" text-anchor="middle" class="i">${person ? 'No replay of this profile yet.' : 'No replay of this project yet.'}</text>`
-    + `<text x="${CARD_W / 2}" y="226" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(who)} once to make it.</text>`
-    + `<text x="${CARD_W - 28}" y="${CARD_H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text></svg>`;
+  const H = CARD_H - (hides(look, 'legend') ? FOOTER : 0);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${H}" viewBox="0 0 ${CARD_W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${baseCss(look.theme)}</style>${cardFrame(look, CARD_W, H)}`
+    + (hides(look, 'title') ? '' : cardTitle({ owner, name, person }))
+    + `<line x1="66" x2="${CARD_W - 28}" y1="${H - 71.5}" y2="${H - 71.5}" stroke="${th.faint}"/>`
+    + `<text x="${CARD_W / 2}" y="${H / 2 - 6}" font-size="20" text-anchor="middle" class="i">${person ? 'No replay of this profile yet.' : 'No replay of this project yet.'}</text>`
+    + `<text x="${CARD_W / 2}" y="${H / 2 + 26}" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(who)} once to make it.</text>`
+    + (hides(look, 'legend') ? '' : `<text x="${CARD_W - 28}" y="${H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`)
+    + '</svg>';
 }

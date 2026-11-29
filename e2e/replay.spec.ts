@@ -259,6 +259,29 @@ test('a profile link replays what the person did, year by year', async ({ page }
   await expect(line).toContainText('/api/card/ana.svg?style=graph&amp;theme=dark');
 });
 
+test('the card maker changes the card and the README line together', async ({ page }) => {
+  await serveSaved(page);
+  await page.goto('/sveltejs/svelte');
+  const line = page.locator('.snippet');
+  const preview = page.locator('.style img').first();
+  await page.getByText('Change how it looks').click();
+  await page.getByRole('radio', { name: 'Still' }).check({ force: true });
+  await page.getByRole('checkbox', { name: 'Key' }).uncheck({ force: true });
+  await page.getByRole('checkbox', { name: 'Border' }).check({ force: true });
+  await page.getByRole('radio', { name: '600 px' }).check({ force: true });
+  await expect(line).toContainText('/api/card/sveltejs/svelte.svg?theme=dark&amp;speed=still&amp;hide=legend&amp;border=1');
+  await expect(line).toContainText('width="600"');
+  // the picture above shows what the line will show
+  await expect(preview).toHaveAttribute('src', /speed=still&hide=legend&border=1$/);
+  // milestones only exist on the ticker, so the graph doesn't offer to hide them
+  await expect(page.getByRole('checkbox', { name: 'Milestones' })).toBeVisible();
+  await page.getByText('the shape of it').click();
+  await expect(page.getByRole('checkbox', { name: 'Milestones' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to the usual look' }).click();
+  await expect(line).toContainText('/api/card/sveltejs/svelte.svg?style=graph&amp;theme=dark"');
+  await expect(line).not.toContainText('width=');
+});
+
 test('the ending sums up the project, and leaves out people when the history was only sampled', async ({ page }) => {
   await serveSaved(page);
   await page.goto('/sveltejs/svelte');

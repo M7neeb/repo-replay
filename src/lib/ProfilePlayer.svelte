@@ -5,7 +5,8 @@
   import { fly } from 'svelte/transition';
   import type { Profile } from '../../shared/profile';
   import { fmt, monthYear, rowAt } from '../../shared/chart';
-  import { captionParts, clock, compact, durationFor, momentAt, personCardUrl, personSnippet, timeAt } from './playback';
+  import { captionParts, clock, compact, durationFor, momentAt, personCardUrl, timeAt } from './playback';
+  import CardMaker from './CardMaker.svelte';
   import { profileView } from './profileStage';
   import { Stage, type View } from './stage';
 
@@ -131,16 +132,14 @@
   }
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
-  let cardStyle = $state<'ticker' | 'graph'>('ticker');
-  const snippet = $derived(personSnippet(origin, profile.login, cardStyle));
-  let copied = $state<'' | 'link' | 'readme'>('');
-  async function copy(what: 'link' | 'readme') {
+  let copied = $state(false);
+  async function copyLink() {
     try {
-      await navigator.clipboard.writeText(what === 'link' ? location.href : snippet);
-      copied = what;
-      setTimeout(() => (copied = ''), 2000);
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
     } catch {
-      copied = '';
+      copied = false;
     }
   }
 </script>
@@ -208,31 +207,20 @@
     </dl>
 
     <div class="actions">
-      <button class="btn" onclick={() => copy('link')}>
+      <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
-        {copied === 'link' ? 'Link copied' : 'Copy link'}
+        {copied ? 'Link copied' : 'Copy link'}
       </button>
-      <div class="readme">
-        <div class="readme-head">
-          <strong>Put it on your profile</strong>
-          <button class="btn small" onclick={() => copy('readme')}>{copied === 'readme' ? 'Copied' : 'Copy'}</button>
-        </div>
-        <p>Paste this into the README of the repo named after you ({profile.login}/{profile.login}), and it shows on your GitHub profile. Pick a style; both follow GitHub’s light and dark mode.</p>
-        <div class="styles" role="radiogroup" aria-label="Card style">
-          {#each [['ticker', 'Live ticker', 'commits over time'], ['graph', 'Graph', 'your repos'] ] as [value, label, hint] (value)}
-            <label class="style">
-              <input type="radio" name="person-card-style" value={value} bind:group={cardStyle} />
-              <picture class="frame">
-                <source media="(prefers-color-scheme: dark)" srcset={personCardUrl(origin, profile.login, value as 'ticker' | 'graph', true)} />
-                <img src={personCardUrl(origin, profile.login, value as 'ticker' | 'graph', false)} alt="" width="800" height="480" loading="lazy" />
-              </picture>
-              <span class="sname">{label} <span>{hint}</span></span>
-            </label>
-          {/each}
-        </div>
-        <code class="snippet">{snippet}</code>
-      </div>
-      <span class="vh" role="status">{copied === 'link' ? 'Link copied' : copied === 'readme' ? 'README line copied' : ''}</span>
+      <CardMaker
+        heading="Put it on your profile"
+        blurb="Paste this into the README of the repo named after you ({profile.login}/{profile.login}), and it shows on your GitHub profile. Pick a style; both follow GitHub’s light and dark mode."
+        group="person-card-style"
+        card={(o) => personCardUrl(origin, profile.login, o)}
+        href="{origin}/{profile.login}"
+        alt="{profile.login} on GitHub, year by year"
+        hints={{ ticker: 'commits over time', graph: 'your repos' }}
+      />
+      <span class="vh" role="status">{copied ? 'Link copied' : ''}</span>
     </div>
 
     <p class="foot">
@@ -280,22 +268,6 @@
   .actions { display: grid; gap: 10px; margin-top: 24px; }
   .btn { height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
-  .btn.small { height: 34px; padding: 0 14px; font-size: 14px; }
-  .readme { border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
-  .readme-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .readme p { color: var(--muted); font-size: 14px; margin: 6px 0 10px; }
-  .styles { display: grid; gap: 10px; margin-bottom: 10px; }
-  .style { display: grid; gap: 6px; cursor: pointer; }
-  .style input { position: absolute; opacity: 0; pointer-events: none; }
-  .frame { display: block; border-radius: 8px; padding: 2px; border: 2px solid var(--hair); }
-  .frame img { display: block; width: 100%; height: auto; border-radius: 5px; }
-  .style input:checked + .frame { border-color: var(--ink); }
-  .style input:focus-visible + .frame { outline: 2px solid var(--s1); outline-offset: 2px; }
-  .sname { font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
-  .sname::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); flex: none; box-sizing: border-box; }
-  .style input:checked ~ .sname::before { border: 4.5px solid var(--ink); }
-  .sname span { font-weight: 400; color: var(--muted); }
-  .snippet { display: block; font: 12px/1.5 ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border-radius: 6px; padding: 10px; overflow-wrap: anywhere; color: var(--muted); max-height: 7.5em; overflow: auto; user-select: all; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .foot { color: var(--muted); font-size: 13px; margin: 18px 0 0; }
   @media (min-width: 960px) {

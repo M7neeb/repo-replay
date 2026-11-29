@@ -1,12 +1,14 @@
 import type { Env } from '../../../../server/env';
 import { savedReplay } from '../../../../server/saved';
 import { cardInput } from '../../../../shared/cardInput';
-import { cardSvg, chartModelFrom, placeholderSvg, type ThemeName } from '../../../../shared/chart';
+import { cardSvg, chartModelFrom, lookOf, placeholderSvg } from '../../../../shared/chart';
+import { readCardOptions } from '../../../../shared/cardOptions';
 import { findMomentsFrom } from '../../../../shared/moments';
 import { graphCardSvg } from '../../../../shared/graphCard';
 import { isOwner, isRepoName } from '../../../../shared/names';
 
-// The README card: /api/card/<owner>/<repo>.svg, ?theme=dark for GitHub's dark mode, ?style=graph for the graph.
+// The README card: /api/card/<owner>/<repo>.svg, ?theme=dark for GitHub's dark mode, ?style=graph for the graph,
+// and the rest of shared/cardOptions.ts (speed, parts to hide, no background, a border).
 // It draws the newest saved replay; opening the replay page is what refreshes it.
 
 function svg(body: string, maxAge: number): Response {
@@ -28,15 +30,16 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env })
     return new Response('Not found', { status: 404 });
   }
   const url = new URL(request.url);
-  const theme: ThemeName = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
-  const placeholder = () => svg(placeholderSvg(owner, name, theme, url.host), 600);
+  const o = readCardOptions(url.searchParams);
+  const look = lookOf(o);
+  const placeholder = () => svg(placeholderSvg(owner, name, look, url.host), 600);
   try {
     const saved = await savedReplay(env, owner, name);
-    const graph = url.searchParams.get('style') === 'graph';
+    const graph = o.style === 'graph';
     const input = saved && cardInput(saved.pieces, { inner: graph });
     if (!input) return placeholder();
     const model = chartModelFrom(input.repo, input.snapshots, findMomentsFrom(input));
-    return svg(graph ? graphCardSvg(model, input.snapshots, input.inner, { theme }) : cardSvg(model, { theme }), 3600);
+    return svg(graph ? graphCardSvg(model, input.snapshots, input.inner, look) : cardSvg(model, look), 3600);
   } catch {
     return placeholder();
   }

@@ -23,7 +23,8 @@ arriving or taking over, the busiest stretch, a big cleanup.
 - **Save it as a video.** A square MP4 made in your browser, ready for Photos, WhatsApp or X.
 - **Put it in your README.** The card above is one line of HTML, in GitHub's light and dark
   themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, so it
-  catches up whenever someone opens the page.
+  catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,
+  hide parts of it, drop the background, add a border and pick a width; the line you copy keeps it.
 
 **Profiles.** `/:name` (the same address as on GitHub) replays a person's public work: their commits
 stacked by repo in the live ticker, and in the graph the person in the middle with their repos and
@@ -63,12 +64,24 @@ Everything else reads saved replays and never calls GitHub:
 - `GET /api/card/:owner/:name.svg` (`?theme=dark`, `?style=graph`): the animated README card. It
   reads only the small signed summaries (and, for the graph, the newest file list when it's small),
   so it stays inside the CPU limit for big projects. The graph is laid out by folder size rather
-  than simulated, which keeps it to a few milliseconds.
+  than simulated, which keeps it to a few milliseconds. Options, in any mix:
+
+  | Option | Values |
+  | --- | --- |
+  | `style` | `graph` (the ticker is the default) |
+  | `theme` | `dark` |
+  | `speed` | `slow` (18 s loop), `fast` (8 s), `still` (the finished card, no animation) |
+  | `hide` | any of `title`, `count`, `milestones`, `labels`, `legend`, comma separated |
+  | `bg` | `none`, to show the page's own colour |
+  | `border` | `1` |
+
+  Hiding the title and count together, the milestones or the key makes the card shorter rather than
+  leaving a gap.
 - `GET /api/og/:owner/:name.png`: the picture for link previews. Drawing an SVG with a full
   renderer took about 50 ms of CPU, so `server/raster.ts` draws the chart's shapes directly, sets
   text from pre-rendered Noto Sans glyphs (`server/glyphs.ts`, made by `scripts/glyphs.mjs`) and
   writes the PNG with a run-length encoder. Each picture is drawn once and then cached.
-- `GET /api/card/:name.svg` (`?theme=dark`, `?style=graph`): a person's card for their profile README,
+- `GET /api/card/:name.svg` (the same options): a person's card for their profile README,
   from their saved profile.
 - `GET /api/saved/:owner/:name`: the replay on the home page.
 - `/:owner/:name`: the app's page with that repo's title and preview picture filled in.

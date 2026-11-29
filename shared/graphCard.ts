@@ -1,4 +1,5 @@
-import { cardTitle, countTicks, fmt, keyPct as pct, monthYear, THEMES, wording, type ChartModel, type LightSnapshot, type ThemeName } from './chart';
+import { cardFrame, cardTitle, countTicks, fmt, FOOTER, HEADER, hides, keyPct as pct, monthYear, THEMES, wording, type CardLook, type ChartModel, type LightSnapshot } from './chart';
+import { loopOf } from './cardOptions';
 
 // The README card in its graph style: the repo in the middle, each top-level folder a dot joined to it,
 // and the folders inside the biggest ones around them, like a note graph. Dots grow with their folder's
@@ -7,8 +8,6 @@ import { cardTitle, countTicks, fmt, keyPct as pct, monthYear, THEMES, wording, 
 
 const W = 800;
 const H = 400;
-const LOOP = 12;
-const DRAW = 8.5;
 const KEYS = 24;
 const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif`;
 const MAX_TOP = 36;
@@ -30,8 +29,10 @@ export function innerFolders(paths: string[], entries: [number | string, number,
   return [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 }
 
-export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inner: [string, number][], opts: { theme: ThemeName }): string {
+export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inner: [string, number][], opts: CardLook): string {
   const th = THEMES[opts.theme];
+  const still = opts.speed === 'still';
+  const { loop: LOOP, draw: DRAW } = loopOf(opts.speed);
   const words = wording(model);
   const span = Math.max(model.t1 - model.t0, 1);
   const frac = (t: number) => ((t - model.t0) / span) * (DRAW / LOOP);
@@ -40,9 +41,11 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
     return k >= 0 ? th.series[k] : th.other;
   };
   let css = `text{font-family:${FONT}}.m{fill:${th.muted}}.i{fill:${th.ink}}.h{paint-order:stroke;stroke:${th.surface};stroke-width:4px;stroke-linejoin:round}.g{transform-box:fill-box;transform-origin:center}`;
+  // the animation goes in `anim`; `rest` is how everything looks once it has played
+  let anim = '';
   let n = 0;
   const passing: string[] = [];
-  let still = '';
+  let rest = '';
 
   // every top-level folder that ever held files, with when it appeared and how big it got
   const tops = new Map<string, { first: number; max: number; last: number; series: number[] }>();
@@ -95,8 +98,8 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
       frames += `${pct(frac(t))}{transform:scale(${(radius(v) / R).toFixed(3)});opacity:${v > 0 ? 1 : 0}}`;
     }
     const end = `transform:scale(${(radius(series.at(-1) ?? 0) / R).toFixed(3)});opacity:${(series.at(-1) ?? 0) > 0 ? 1 : 0}`;
-    css += `@keyframes ${name}{${frames}100%{${end}}}.${name}{animation:${name} ${LOOP}s linear infinite}`;
-    still += `.${name}{${end}}`;
+    anim += `@keyframes ${name}{${frames}100%{${end}}}.${name}{animation:${name} ${LOOP}s linear infinite}`;
+    rest += `.${name}{${end}}`;
     return name;
   };
   // shown while the folder holds files: it can empty out and come back
@@ -105,13 +108,13 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
     let frames = `0%,${pct(frac(first) - 0.0001)}{opacity:0}`;
     snapshots.forEach((s, i) => { if (s.at >= first) frames += `${pct(frac(s.at))}{opacity:${series[i] > 0 ? 1 : 0}}`; });
     const end = (series.at(-1) ?? 0) > 0 ? 1 : 0;
-    css += `@keyframes ${name}{${frames}100%{opacity:${end}}}.${name}{animation:${name} ${LOOP}s step-end infinite}`;
-    still += `.${name}{opacity:${end}}`;
+    anim += `@keyframes ${name}{${frames}100%{opacity:${end}}}.${name}{animation:${name} ${LOOP}s step-end infinite}`;
+    rest += `.${name}{opacity:${end}}`;
     return name;
   };
   const appear = (first: number) => {
     const name = `a${n++}`;
-    css += `@keyframes ${name}{0%,${pct(frac(first) - 0.0001)}{opacity:0}${pct(frac(first) + 0.02)},100%{opacity:1}}.${name}{animation:${name} ${LOOP}s linear infinite}`;
+    anim += `@keyframes ${name}{0%,${pct(frac(first) - 0.0001)}{opacity:0}${pct(frac(first) + 0.02)},100%{opacity:1}}.${name}{animation:${name} ${LOOP}s linear infinite}`;
     return name;
   };
 
@@ -143,7 +146,7 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
   }
   // names for the biggest folders, under their dots, skipping any that would sit on another
   const taken: number[][] = [];
-  for (const f of [...list].sort((a, b) => b.last - a.last).slice(0, 10)) {
+  for (const f of hides(opts, 'labels') ? [] : [...list].sort((a, b) => b.last - a.last).slice(0, 10)) {
     if (f.last <= 0) continue;
     const p = at.get(f.name)!;
     const w = words.part(f.name).length * 8.2, y = p.y + radius(f.max) + 17;
@@ -155,33 +158,43 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
   const root = `<circle cx="${cx}" cy="${cy}" r="8" fill="${th.ink}"/><text x="${cx}" y="${cy + 26}" font-size="15" font-weight="700" text-anchor="middle" class="i h">${esc(model.name)}</text>`;
 
   // the count and date in the corner, changing with each snapshot, as on the chart card
-  let head = cardTitle(model);
-  head += `<text x="28" y="76" font-size="17" class="m">${words.graph}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
-  for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
+  let head = '';
+  if (!hides(opts, 'title')) {
+    head += cardTitle(model);
+    head += `<text x="28" y="76" font-size="17" class="m">${words.graph}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
+  }
+  for (const { row: r, a, b } of hides(opts, 'count') ? [] : countTicks(model.rows.slice(1), (r) => frac(r.at))) {
     const name = `t${n++}`;
     if (b !== undefined) {
       passing.push(name);
-      css += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)}{opacity:1}${pct(b - 0.0001)}{opacity:1}${pct(b)},100%{opacity:0}}`;
-    } else css += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)},100%{opacity:1}}`;
-    css += `.${name}{animation:${name} ${LOOP}s linear infinite}`;
+      anim += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)}{opacity:1}${pct(b - 0.0001)}{opacity:1}${pct(b)},100%{opacity:0}}`;
+    } else anim += `@keyframes ${name}{0%,${pct(a - 0.0001)}{opacity:0}${pct(a)},100%{opacity:1}}`;
+    anim += `.${name}{animation:${name} ${LOOP}s linear infinite}`;
     head += `<g class="${name}"><text x="${W - 28}" y="48" font-size="28" font-weight="600" class="i" text-anchor="end">${fmt(r.files)}</text><text x="${W - 28}" y="76" font-size="17" class="m" text-anchor="end">${words.unit} ${words.when} ${monthYear(r.at)}</text></g>`;
   }
 
+  // the whole graph is drawn for a 400 tall card; without the header it moves up, without the key the card ends sooner
+  const lift = hides(opts, 'title') && hides(opts, 'count') ? HEADER : 0;
+  const h = H - lift - (hides(opts, 'legend') ? FOOTER : 0);
   let legend = '';
-  let lx = 28;
-  for (let k = 0; k < model.series.length; k++) {
-    const label = words.part(model.series[k]);
-    const w = 18 + label.length * 8 + 18;
-    if (lx + w > W - 130) break;
-    legend += `<circle cx="${lx + 6}" cy="${H - 35}" r="6" fill="${th.series[k]}"/><text x="${lx + 18}" y="${H - 30}" font-size="15" class="m">${esc(label)}</text>`;
-    lx += w;
+  if (!hides(opts, 'legend')) {
+    let lx = 28;
+    for (let k = 0; k < model.series.length; k++) {
+      const label = words.part(model.series[k]);
+      const w = 18 + label.length * 8 + 18;
+      if (lx + w > W - 130) break;
+      legend += `<circle cx="${lx + 6}" cy="${h - 35}" r="6" fill="${th.series[k]}"/><text x="${lx + 18}" y="${h - 30}" font-size="15" class="m">${esc(label)}</text>`;
+      lx += w;
+    }
+    legend += `<text x="${W - 28}" y="${h - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
   }
-  legend += `<text x="${W - 28}" y="${H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text>`;
 
-  // with motion turned off: the finished graph and the latest count
-  css += `@media (prefers-reduced-motion:reduce){*{animation:none!important}${still}${passing.length ? `${passing.map((c) => `.${c}`).join(',')}{opacity:0}` : ''}}`;
+  const hidden = passing.length ? `${passing.map((c) => `.${c}`).join(',')}{opacity:0}` : '';
+  // a still card is the finished graph and the latest count; so is a moving one with motion turned off
+  css += still ? rest + hidden : `${anim}@media (prefers-reduced-motion:reduce){*{animation:none!important}${rest}${hidden}}`;
   const label = model.person
     ? `${model.name}: their repos as a graph, ${monthYear(model.t0)} to ${monthYear(model.t1)}`
     : `${model.owner}/${model.name}: its folders as a graph, ${monthYear(model.t0)} to ${monthYear(model.t1)}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style><rect width="${W}" height="${H}" fill="${th.surface}"/><g stroke-width="1">${edges}</g>${dots}${root}${labels}${head}${legend}</svg>`;
+  const chart = `<g stroke-width="1">${edges}</g>${dots}${root}${labels}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${css}</style>${cardFrame(opts, W, h)}${lift ? `<g transform="translate(0 -${lift})">${chart}</g>` : chart}${head}${legend}</svg>`;
 }

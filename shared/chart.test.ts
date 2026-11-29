@@ -203,3 +203,88 @@ describe('the folder names at the right end', () => {
     }
   });
 });
+
+describe('card options', () => {
+  const r = svelteLike();
+  const model = chartModel(r, findMoments(r));
+  const draw = (style: 'ticker' | 'graph', look: Parameters<typeof cardSvg>[1]) =>
+    style === 'graph' ? graphCardSvg(model, lightSnapshots(r), [['packages/svelte', 900]], look) : cardSvg(model, look);
+  const height = (svg: string) => Number(/height="(\d+)"/.exec(svg)![1]);
+  const css = (svg: string) => /<style>(.*?)<\/style>/s.exec(svg)![1];
+
+  it('are valid SVG in every mix', () => {
+    const parts = ['title', 'count', 'milestones', 'labels', 'legend'] as const;
+    for (const style of ['ticker', 'graph'] as const) {
+      for (const speed of ['slow', 'normal', 'fast', 'still'] as const) {
+        for (let mask = 0; mask < 32; mask += 3) {
+          const hide = parts.filter((_, i) => mask & (1 << i));
+          const svg = draw(style, { theme: mask & 1 ? 'dark' : 'light', speed, hide, clear: mask % 2 === 0, border: mask % 3 === 0 });
+          expect(xmlProblems(svg), `${style} ${speed} ${hide}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('change how long the loop takes, or stop it', () => {
+    for (const style of ['ticker', 'graph'] as const) {
+      expect(css(draw(style, { theme: 'light', speed: 'slow' }))).toContain(' 18s ');
+      expect(css(draw(style, { theme: 'light', speed: 'fast' }))).toContain(' 8s ');
+      expect(css(draw(style, { theme: 'light' }))).toContain(' 12s ');
+      const still = css(draw(style, { theme: 'light', speed: 'still' }));
+      expect(still, style).not.toContain('@keyframes');
+      expect(still, style).not.toContain('animation');
+    }
+  });
+
+  it('shows the latest count on a still card, and only that one', () => {
+    const last = model.rows.at(-1)!.files.toLocaleString('en-US');
+    for (const style of ['ticker', 'graph'] as const) {
+      const svg = draw(style, { theme: 'light', speed: 'still' });
+      const counts = [...svg.matchAll(/font-size="28" font-weight="600" class="i" text-anchor="end">([\d,]+)</g)].map((m) => m[1]);
+      expect(counts, style).toContain(last);
+      // every other count is hidden, by an attribute on the ticker and by a class rule on the graph
+      if (style === 'ticker') expect(svg.match(/<g>(<text[^>]*text-anchor="end">[\d,]+<)/g), style).toHaveLength(1);
+    }
+  });
+
+  it('get shorter when the header or the key is hidden', () => {
+    for (const style of ['ticker', 'graph'] as const) {
+      expect(height(draw(style, { theme: 'light' }))).toBe(400);
+      expect(height(draw(style, { theme: 'light', hide: ['legend'] }))).toBe(364);
+      expect(height(draw(style, { theme: 'light', hide: ['title'] }))).toBe(400);
+      expect(height(draw(style, { theme: 'light', hide: ['title', 'count'] }))).toBe(336);
+    }
+    expect(height(cardSvg(model, { theme: 'light', hide: ['title', 'count', 'milestones', 'legend'] }))).toBe(250);
+  });
+
+  it('leave out what is hidden', () => {
+    for (const style of ['ticker', 'graph'] as const) {
+      const svg = draw(style, { theme: 'light', hide: ['title', 'count', 'legend', 'labels'] });
+      expect(svg, style).not.toContain('font-weight="700">svelte');
+      expect(svg, style).not.toMatch(/files in [A-Z][a-z]{2} \d{4}/);
+      expect(svg, style).not.toContain('>repo-replay<');
+    }
+    expect(cardSvg(model, { theme: 'light', hide: ['labels'] })).not.toContain('dy="18"');
+    expect(cardSvg(model, { theme: 'light', hide: ['milestones'] })).not.toContain('class="lead"');
+    expect(cardSvg(model, { theme: 'light' })).toContain('class="lead"');
+  });
+
+  it('can leave the background out or draw a border', () => {
+    for (const style of ['ticker', 'graph'] as const) {
+      expect(draw(style, { theme: 'light' })).toContain('<rect width="800" height="400" fill="#ffffff"/>');
+      expect(draw(style, { theme: 'light', clear: true })).not.toMatch(/<rect width="800"/);
+      expect(draw(style, { theme: 'dark', border: true })).toContain('rx="6" fill="#0d1117" stroke="#3d444d"');
+      expect(draw(style, { theme: 'dark', border: true, clear: true })).toContain('rx="6" fill="none" stroke="#3d444d"');
+    }
+  });
+
+  it('keep every mark inside the card', () => {
+    const ys = (svg: string) => [...svg.matchAll(/ (?:y|cy|y1|y2)="(-?[\d.]+)"/g)].map((m) => Number(m[1]));
+    for (const hide of [[], ['legend'], ['title', 'count'], ['title', 'count', 'milestones', 'legend']] as const) {
+      const svg = cardSvg(model, { theme: 'light', hide: [...hide] });
+      const h = height(svg);
+      for (const y of ys(svg)) expect(y, `${hide}`).toBeLessThanOrEqual(h);
+      for (const y of ys(svg)) expect(y, `${hide}`).toBeGreaterThanOrEqual(0);
+    }
+  });
+});

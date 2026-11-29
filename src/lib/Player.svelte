@@ -7,7 +7,8 @@
   import { chartModel, fmt, monthYear, rowAt, slot } from '../../shared/chart';
   import { Stage, stageData, type View } from './stage';
   import { findMoments } from '../../shared/moments';
-  import { captionAt, captionParts, cardUrl, clock, compact, durationFor, readmeSnippet, timeAt } from './playback';
+  import { captionAt, captionParts, cardUrl, clock, compact, durationFor, timeAt } from './playback';
+  import CardMaker from './CardMaker.svelte';
   import { summarize } from './summary';
 
   // `example` is the copy on the home page: no side panel, and it starts when it scrolls into view
@@ -219,17 +220,15 @@
 
   const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-  let copied = $state<'' | 'link' | 'readme'>('');
+  let copied = $state(false);
   const origin = typeof location === 'undefined' ? '' : location.origin;
-  let cardStyle = $state<'ticker' | 'graph'>('ticker');
-  const snippet = $derived(readmeSnippet(origin, replay.repo.owner, replay.repo.name, cardStyle));
-  async function copy(what: 'link' | 'readme') {
+  async function copyLink() {
     try {
-      await navigator.clipboard.writeText(what === 'link' ? location.href : snippet);
-      copied = what;
-      setTimeout(() => (copied = ''), 2000);
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
     } catch {
-      copied = '';
+      copied = false;
     }
   }
 </script>
@@ -346,31 +345,20 @@
           <button class="btn" onclick={makeTheVideo}>Try again</button>
         {/if}
       </div>
-      <button class="btn" onclick={() => copy('link')}>
+      <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
-        {copied === 'link' ? 'Link copied' : 'Copy link'}
+        {copied ? 'Link copied' : 'Copy link'}
       </button>
-      <div class="readme">
-        <div class="readme-head">
-          <strong>Put it in your README</strong>
-          <button class="btn small" onclick={() => copy('readme')}>{copied === 'readme' ? 'Copied' : 'Copy'}</button>
-        </div>
-        <p>Pick a style. Both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page.</p>
-        <div class="styles" role="radiogroup" aria-label="Card style">
-          {#each [['ticker', 'Live ticker', 'numbers over time'], ['graph', 'Graph', 'the shape of it']] as [value, label, hint] (value)}
-            <label class="style">
-              <input type="radio" name="card-style" value={value} bind:group={cardStyle} />
-              <picture class="frame">
-                <source media="(prefers-color-scheme: dark)" srcset={cardUrl(origin, replay.repo.owner, replay.repo.name, value as 'ticker' | 'graph', true)} />
-                <img src={cardUrl(origin, replay.repo.owner, replay.repo.name, value as 'ticker' | 'graph', false)} alt="" width="800" height="480" loading="lazy" />
-              </picture>
-              <span class="sname">{label} <span>{hint}</span></span>
-            </label>
-          {/each}
-        </div>
-        <code class="snippet">{snippet}</code>
-      </div>
-      <span class="vh" role="status">{copied === 'link' ? 'Link copied' : copied === 'readme' ? 'README line copied' : ''}</span>
+      <CardMaker
+        heading="Put it in your README"
+        blurb="Pick a style. Both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page."
+        group="card-style"
+        card={(o) => cardUrl(origin, replay.repo.owner, replay.repo.name, o)}
+        href="{origin}/{replay.repo.owner}/{replay.repo.name}"
+        alt="How {replay.repo.owner}/{replay.repo.name} grew"
+        hints={{ ticker: 'numbers over time', graph: 'the shape of it' }}
+      />
+      <span class="vh" role="status">{copied ? 'Link copied' : ''}</span>
     </div>
 
     <details class="tablewrap">
@@ -457,21 +445,6 @@
   .vnote, .vfail { margin: 0; font-size: 14px; color: var(--muted); }
   .vfail { color: var(--error); }
   .link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; }
-  .readme { border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
-  .readme-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .readme p { color: var(--muted); font-size: 14px; margin: 6px 0 10px; }
-  .styles { display: grid; gap: 10px; margin-bottom: 10px; }
-  .style { display: grid; gap: 6px; cursor: pointer; }
-  .style input { position: absolute; opacity: 0; pointer-events: none; }
-  .frame { display: block; border-radius: 8px; padding: 2px; border: 2px solid var(--hair); }
-  .frame img { display: block; width: 100%; height: auto; border-radius: 5px; }
-  .style input:checked + .frame { border-color: var(--ink); }
-  .style input:focus-visible + .frame { outline: 2px solid var(--s1); outline-offset: 2px; }
-  .sname { font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
-  .sname::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); flex: none; box-sizing: border-box; }
-  .style input:checked ~ .sname::before { border: 4.5px solid var(--ink); }
-  .sname span { font-weight: 400; color: var(--muted); }
-  .snippet { display: block; font: 12px/1.5 ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; background: var(--sunk); border-radius: 6px; padding: 10px; overflow-wrap: anywhere; color: var(--muted); max-height: 7.5em; overflow: auto; user-select: all; }
 
   .tablewrap { margin-top: 20px; font-size: 14px; }
   .tablewrap summary { cursor: pointer; color: var(--muted); }
