@@ -27,7 +27,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, request, env, w
     const saved = await savedReplay(env, owner, name);
     const input = saved && cardInput(saved.pieces);
     if (!saved || !input) return site();
-    const png = await ogPng(chartModelFrom(input.repo, input.snapshots, findMomentsFrom(input)));
+    const png = await ogPng(chartModelFrom(input.repo, input.snapshots, findMomentsFrom(input)), input.repo);
     const versioned = new URL(request.url).searchParams.get('v') === saved.head.slice(0, 12);
     const res = new Response(png, {
       headers: {

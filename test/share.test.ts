@@ -112,3 +112,16 @@ it('sends a saved copy from the start endpoint as compressible text too', async 
   const loaded = await loadReplay({ owner: 'Acme', name: 'Widget' }, { api: apiFor(env) });
   expect(loaded.cached).toBe(true);
 }, 30_000);
+
+it('puts the repo’s numbers under its name on the share picture, as many as fit', async () => {
+  const { subtitle } = await import('../server/og');
+  const model = { t0: Date.UTC(2016, 10, 1) / 1000, t1: Date.UTC(2026, 10, 1) / 1000 } as Parameters<typeof subtitle>[0];
+  const all = () => true;
+  expect(subtitle(model, { stars: 89_854, forks: 6012, npm: { name: 'svelte', weekly: 9_755_025 } }, all)).toEqual(['Nov 2016 to Nov 2026', '89.9k stars', '9.8M npm downloads a week']);
+  // no package: forks instead; no stars at all: just the span
+  expect(subtitle(model, { stars: 1, forks: 1 }, all)).toEqual(['Nov 2016 to Nov 2026', '1 star', '1 fork']);
+  expect(subtitle(model, { stars: 0 }, all)).toEqual(['Nov 2016 to Nov 2026']);
+  // too wide: the numbers go from the end, the span always stays
+  expect(subtitle(model, { stars: 5, npm: { name: 'x', weekly: 10 } }, (p) => p.length < 3)).toEqual(['Nov 2016 to Nov 2026', '5 stars']);
+  expect(subtitle(model, { stars: 5 }, () => false)).toEqual(['Nov 2016 to Nov 2026']);
+});

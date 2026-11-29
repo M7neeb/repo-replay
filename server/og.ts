@@ -1,4 +1,5 @@
 import { fmt, layout, monthYear, THEMES, type ChartModel } from '../shared/chart';
+import type { RepoInfo } from '../shared/replay';
 import { loadGlyphs, Raster, rgb, type RGB } from './raster';
 
 // The picture shown when a replay link is shared (og:image): the finished README card, laid out for
@@ -40,7 +41,22 @@ function brand(r: Raster) {
   mark(r, OG_W - 42 - width - 44, (H - 30) * S - 26);
 }
 
-export async function ogPng(model: ChartModel): Promise<Uint8Array> {
+const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n));
+
+/**
+ * The line under the name: the span, then as many of the repo's numbers as fit before the count. The parts
+ * come separately because the share picture's font has no middle dot; it draws one between them.
+ */
+export function subtitle(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'forks' | 'npm'>, fits: (parts: string[]) => boolean): string[] {
+  const parts = [`${monthYear(model.t0)} to ${monthYear(model.t1)}`];
+  if (repo.stars) parts.push(`${short(repo.stars)} ${repo.stars === 1 ? 'star' : 'stars'}`);
+  if (repo.npm) parts.push(`${short(repo.npm.weekly)} npm downloads a week`);
+  else if (repo.forks) parts.push(`${short(repo.forks)} ${repo.forks === 1 ? 'fork' : 'forks'}`);
+  while (parts.length > 1 && !fits(parts)) parts.pop();
+  return parts;
+}
+
+export async function ogPng(model: ChartModel, repo: Pick<RepoInfo, 'stars' | 'forks' | 'npm'> = { stars: 0 }): Promise<Uint8Array> {
   const r = new Raster(OG_W, OG_H, C.surface, await loadGlyphs());
   const L = layout(model, { width: W, top: 90, height: 174, gutter: 150 });
   const col = (k: number): RGB => (k === model.series.length ? C.other : C.series[k]);
@@ -86,8 +102,19 @@ export async function ogPng(model: ChartModel): Promise<Uint8Array> {
 
   const ownerW = r.text(`${model.owner}/`, 28 * S, 48 * S, 'b42', C.muted);
   r.text(model.name, 28 * S + ownerW, 48 * S, 'b42', C.ink);
-  r.text(`Files over time, ${monthYear(model.t0)} to ${monthYear(model.t1)}`, 28 * S, 78 * S, 'r26', C.muted);
   const last = model.rows[model.rows.length - 1];
+  const countW = Math.max(r.measure(fmt(last.files), 'b42'), r.measure(`files in ${monthYear(last.at)}`, 'r26'));
+  const room = OG_W - 28 * S * 2 - countW - 40;
+  const GAP = 30;
+  const width = (parts: string[]) => parts.reduce((w, p) => w + r.measure(p, 'r26'), 0) + GAP * (parts.length - 1);
+  let sx = 28 * S;
+  subtitle(model, repo, (parts) => width(parts) <= room).forEach((p, i) => {
+    if (i) {
+      r.disc(sx + GAP / 2, 78 * S - 8, 2.5, C.muted);
+      sx += GAP;
+    }
+    sx += r.text(p, sx, 78 * S, 'r26', C.muted);
+  });
   r.text(fmt(last.files), (W - 28) * S, 48 * S, 'b42', C.ink, 'end');
   r.text(`${last.files === 1 ? 'file' : 'files'} in ${monthYear(last.at)}`, (W - 28) * S, 78 * S, 'r26', C.muted, 'end');
 
