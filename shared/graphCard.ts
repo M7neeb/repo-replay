@@ -192,7 +192,7 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
     head += `<text x="28" y="76" font-size="17" class="m">${words.graph}, ${monthYear(model.t0)} to ${monthYear(model.t1)}</text>`;
   }
   let counts = '';
-  for (const { row: r, a, b } of hides(opts, 'count') ? [] : countTicks(model.rows.slice(1), (r) => frac(r.at))) {
+  for (const { row: r, a, b } of hides(opts, 'count') ? [] : countTicks(model.rows, (r) => frac(r.at))) {
     const name = `t${n++}`;
     if (b !== undefined) passing.push(name);
     anim += countCss(name, LOOP, a, b);

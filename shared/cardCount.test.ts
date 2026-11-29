@@ -18,16 +18,21 @@ function opacityAt(frames: [number, number][], p: number): number {
 }
 
 function countsShowing(svg: string, p: number): number {
+  return shownCounts(svg, p).length;
+}
+
+/** The counts visible at p percent of the loop. */
+function shownCounts(svg: string, p: number): string[] {
   const css = /<style>(.*?)<\/style>/s.exec(svg)![1];
-  const groups = [...svg.matchAll(/<g class="(\w+)"><text[^>]*text-anchor="end">[\d,]+<\/text>/g)].map((m) => m[1]);
-  let showing = 0;
-  for (const g of groups) {
+  const groups = [...svg.matchAll(/<g class="(\w+)"><text[^>]*text-anchor="end">([\d,]+)<\/text>/g)].map((m) => [m[1], m[2]]);
+  const showing: string[] = [];
+  for (const [g, text] of groups) {
     const body = new RegExp(`@keyframes ${g}\\{(.*?)\\}\\}`).exec(css)![1] + '}';
     const frames: [number, number][] = [];
     for (const [, sel, op] of body.matchAll(/([\d.%,]+)\{opacity:([\d.]+)[;}]/g)) {
       for (const s of sel.split(',')) frames.push([parseFloat(s), Number(op)]);
     }
-    if (opacityAt(frames, p) > 0.02) showing++;
+    if (opacityAt(frames, p) > 0.02) showing.push(text);
   }
   return showing;
 }
@@ -45,6 +50,20 @@ describe('the count on a README card', () => {
     it(`never shows two at once on the ${name}`, () => {
       for (let p = 0; p <= 100; p += 0.05) expect(countsShowing(svg, p), `at ${p.toFixed(2)}%`).toBeLessThanOrEqual(1);
       expect(countsShowing(svg, 99)).toBe(1);
+    });
+  }
+});
+
+describe('the first count on a README card', () => {
+  // a person whose first counted week comes a quarter of the way into the history
+  const t0 = 1_795_600_000, span = 40 * 86400;
+  const snaps: LightSnapshot[] = [0.25, 0.5, 1].map((f, i) => ({ at: t0 + f * span, files: 43 + i * 20, truncated: false, counts: new Map([['a/b', 43 + i * 20]]) }));
+  const model = chartModelFrom(repo(t0, t0 + span), snaps, []);
+
+  for (const [name, svg] of [['chart card', cardSvg(model, { theme: 'light' })], ['graph card', graphCardSvg(model, snaps, [], { theme: 'light' })]] as const) {
+    it(`waits for its data on the ${name}, counting up from nothing`, () => {
+      expect(shownCounts(svg, 2)).toEqual(['0']);
+      expect(shownCounts(svg, 99)).toEqual(['83']);
     });
   }
 });

@@ -548,7 +548,7 @@ export function cardSvg(model: ChartModel, opts: CardLook & { at?: number }): st
   }
   let counts = '';
   if (!hides(opts, 'count')) {
-    for (const { row: r, a, b } of countTicks(model.rows.slice(1), (r) => frac(r.at))) {
+    for (const { row: r, a, b } of countTicks(model.rows, (r) => frac(r.at))) {
       let attr: string;
       if (frozen) attr = stillShows(a, b) ? '' : ' opacity="0"';
       else {
