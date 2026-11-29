@@ -183,3 +183,23 @@ describe('folder names from a repo are untrusted', () => {
     }
   });
 });
+
+describe('the folder names at the right end', () => {
+  it('stay inside the chart when many folders end up the same size', () => {
+    const folders = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k, i) => [`${k}/`, 10 + i]));
+    const r = makeReplay([{ at: '2026-11-25T10:00:00Z', folders: { 'a/': 5 } }, { at: '2026-11-28T10:00:00Z', folders }]);
+    const model = chartModel(r, findMoments(r));
+    for (const opts of [{ width: 800, top: 102, height: 196, gutter: 188 }, { width: 800, top: 90, height: 174, gutter: 150 }]) {
+      const L = layout(model, opts);
+      expect(L.ends.length).toBeGreaterThan(2);
+      for (const e of L.ends) {
+        expect(e.y, e.label).toBeGreaterThanOrEqual(L.plot.y);
+        expect(e.y + 18, e.label).toBeLessThanOrEqual(L.plot.y + L.plot.h);
+      }
+      for (let i = 1; i < L.ends.length; i++) expect(L.ends[i - 1].y - L.ends[i].y).toBeGreaterThanOrEqual(34);
+      // the biggest folders are the ones that keep their names
+      const named = L.ends.map((e) => e.value);
+      expect(Math.min(...named)).toBeGreaterThanOrEqual(Math.max(...model.rows.at(-1)!.v.filter((v) => !named.includes(v))));
+    }
+  });
+});

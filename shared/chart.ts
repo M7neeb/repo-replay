@@ -9,11 +9,11 @@ export const SERIES_MAX = 6;
 export const THEMES = {
   light: {
     surface: '#ffffff', ink: '#1f2328', muted: '#59636e', faint: '#d1d9e0', grid: '#eef1f4',
-    series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'], other: '#9aa4ae', fill: 0.24,
+    series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'], other: '#9aa4ae', fill: 0.36,
   },
   dark: {
     surface: '#0d1117', ink: '#e6edf3', muted: '#9198a1', faint: '#3d444d', grid: '#1b2129',
-    series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'], other: '#6e7681', fill: 0.15,
+    series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'], other: '#6e7681', fill: 0.22,
   },
 } as const;
 export type ThemeName = keyof typeof THEMES;
@@ -143,6 +143,37 @@ export interface Layout {
 }
 
 /**
+ * Points along a smooth curve through (xs, ys), as the page's live ticker draws it: a monotone cubic, so
+ * it never overshoots a real count. Points come about every 4 px, so long histories stay as they are and
+ * short ones stop looking like a row of straight lines. Two curves with the same xs get the same x points.
+ */
+export function smoothRun(xs: number[], ys: number[]): [number, number][] {
+  const n = xs.length;
+  if (n < 3) return xs.map((x, i) => [x, ys[i]]);
+  const d: number[] = [], m: number[] = [];
+  for (let i = 0; i < n - 1; i++) { const dx = xs[i + 1] - xs[i]; d.push(dx ? (ys[i + 1] - ys[i]) / dx : 0); }
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (!d[i]) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; }
+  }
+  const out: [number, number][] = [[xs[0], ys[0]]];
+  for (let i = 0; i < n - 1; i++) {
+    const h = xs[i + 1] - xs[i];
+    const steps = Math.max(1, Math.min(8, Math.round(h / 4)));
+    for (let j = 1; j <= steps; j++) {
+      const s = j / steps, s2 = s * s, s3 = s2 * s;
+      const y = (2 * s3 - 3 * s2 + 1) * ys[i] + (s3 - 2 * s2 + s) * h * m[i] + (-2 * s3 + 3 * s2) * ys[i + 1] + (s3 - s2) * h * m[i + 1];
+      out.push([xs[i] + h * s, y]);
+    }
+  }
+  return out;
+}
+
+/**
  * Geometry for a chart `width` wide. `top` is where the milestone strip starts; `gutter` is the room on the
  * right for the end labels. Narrow charts label milestones with their year only.
  */
@@ -158,23 +189,24 @@ export function layout(model: ChartModel, opts: { width: number; top: number; he
   const edges: Layout['edges'] = [];
   const base = model.rows.map(() => 0);
   const keys = model.series.length + 1;
+  const xs = model.rows.map((r) => X(r.at));
+  const line = (p: [number, number][]) => p.map(([x, y]) => pt(x, y)).join(' ');
   for (let k = 0; k < keys; k++) {
     const tops = model.rows.map((r, i) => base[i] + r.v[k]);
     if (model.rows.every((r) => r.v[k] === 0)) continue;
-    const up = model.rows.map((r, i) => pt(X(r.at), Y(tops[i])));
-    const down = model.rows.map((r, i) => pt(X(r.at), Y(base[i]))).reverse();
-    bands.push({ key: k, points: `${up.join(' ')} ${down.join(' ')}` });
+    bands.push({ key: k, points: `${line(smoothRun(xs, tops.map(Y)))} ${line(smoothRun(xs, base.map(Y)).reverse())}` });
     // the top edge only where the folder has files, so an absent folder leaves no line on the baseline
-    let seg: string[] = [];
+    let seg: number[] = [];
+    const flush = () => {
+      if (seg.length > 1) edges.push({ key: k, points: line(smoothRun(seg.map((i) => xs[i]), seg.map((i) => Y(tops[i])))) });
+      seg = [];
+    };
     model.rows.forEach((r, i) => {
       const live = r.v[k] > 0 || (model.rows[i - 1]?.v[k] ?? 0) > 0 || (model.rows[i + 1]?.v[k] ?? 0) > 0;
-      if (live) seg.push(up[i]);
-      else {
-        if (seg.length > 1) edges.push({ key: k, points: seg.join(' ') });
-        seg = [];
-      }
+      if (live) seg.push(i);
+      else flush();
     });
-    if (seg.length > 1) edges.push({ key: k, points: seg.join(' ') });
+    flush();
     tops.forEach((v, i) => (base[i] = v));
   }
 
@@ -237,14 +269,28 @@ export function layout(model: ChartModel, opts: { width: number; top: number; he
     .map(({ c, r }) => ({ at: c.at, x: c.x, y: c.y, ly: rowsY[r], anchor: c.anchor, when: c.when, text: c.text }));
 
   const last = model.rows[model.rows.length - 1];
-  const ends: Layout['ends'] = [];
+  let ends: Layout['ends'] = [];
   let cum = 0;
   last.v.forEach((v, k) => {
     if (v > 0 && v / last.files >= 0.015) ends.push({ key: k, y: Y(cum + v / 2), value: v, label: k === model.series.length ? 'other' : `${model.series[k]}/` });
     cum += v;
   });
+  // names are 40 apart; when more folders than fit end up close together, the smallest lose their names
+  // rather than climbing out of the chart into the count above it
+  const GAP = 40;
+  // the lowest name's number sits 18 below it, which must stay clear of the dates under the chart
+  const room = Math.floor((plot.h - 18) / GAP) + 1;
+  if (ends.length > room) {
+    const keep = new Set([...ends].sort((a, b) => b.value - a.value).slice(0, room));
+    ends = ends.filter((e) => keep.has(e));
+  }
   ends.sort((a, b) => b.y - a.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i - 1].y - ends[i].y < 40) ends[i].y = ends[i - 1].y - 40;
+  if (ends.length) ends[0].y = Math.min(ends[0].y, plot.y + plot.h - 18);
+  for (let i = 1; i < ends.length; i++) if (ends[i - 1].y - ends[i].y < GAP) ends[i].y = ends[i - 1].y - GAP;
+  if (ends.length && ends[ends.length - 1].y < plot.y) {
+    ends[ends.length - 1].y = plot.y;
+    for (let i = ends.length - 2; i >= 0; i--) ends[i].y = Math.max(ends[i].y, ends[i + 1].y + GAP);
+  }
 
   return { width: opts.width, plot, yMax, X, Y, bands, edges, grid, years, flags, ends };
 }

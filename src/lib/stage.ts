@@ -332,7 +332,7 @@ export class Stage {
       this.trace(ctx, edge(j), true);
       this.trace(ctx, edge(j - 1).reverse(), false);
       ctx.closePath();
-      ctx.globalAlpha = th.fill * 1.5;
+      ctx.globalAlpha = th.fill;
       ctx.fillStyle = this.colour(th, k);
       ctx.fill();
       ctx.globalAlpha = 1;
