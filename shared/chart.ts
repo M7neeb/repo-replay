@@ -377,7 +377,7 @@ export function countTicks<T>(rows: T[], start: (row: T) => number): { row: T; a
 }
 
 const CARD_W = 800;
-const CARD_H = 480;
+const CARD_H = 400;
 const LOOP = 12;
 const DRAW = 8.5;
 
@@ -388,7 +388,7 @@ const DRAW = 8.5;
  */
 export function cardSvg(model: ChartModel, opts: { theme: ThemeName; at?: number }): string {
   const th = THEMES[opts.theme];
-  const L = layout(model, { width: CARD_W, top: 102, height: 196, gutter: 188 });
+  const L = layout(model, { width: CARD_W, top: 92, height: 158, gutter: 188 });
   const frozen = opts.at !== undefined;
   const nowT = frozen ? model.t0 + (opts.at as number) * (model.t1 - model.t0) : model.t1;
   const frac = (t: number) => ((t - model.t0) / (model.t1 - model.t0)) * (DRAW / LOOP);
@@ -464,8 +464,8 @@ export function placeholderSvg(owner: string, name: string, theme: ThemeName, si
   const label = `${who} on repo-replay`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><style>${baseCss(theme)}</style><rect width="${CARD_W}" height="${CARD_H}" fill="${th.surface}"/>`
     + cardTitle({ owner, name, person })
-    + `<line x1="66" x2="${CARD_W - 28}" y1="368.5" y2="368.5" stroke="${th.faint}"/>`
-    + `<text x="${CARD_W / 2}" y="230" font-size="20" text-anchor="middle" class="i">${person ? 'No replay of this profile yet.' : 'No replay of this project yet.'}</text>`
-    + `<text x="${CARD_W / 2}" y="262" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(who)} once to make it.</text>`
+    + `<line x1="66" x2="${CARD_W - 28}" y1="${CARD_H - 71.5}" y2="${CARD_H - 71.5}" stroke="${th.faint}"/>`
+    + `<text x="${CARD_W / 2}" y="194" font-size="20" text-anchor="middle" class="i">${person ? 'No replay of this profile yet.' : 'No replay of this project yet.'}</text>`
+    + `<text x="${CARD_W / 2}" y="226" font-size="17" text-anchor="middle" class="m">Open ${esc(site)}/${esc(who)} once to make it.</text>`
     + `<text x="${CARD_W - 28}" y="${CARD_H - 30}" font-size="15" class="m" text-anchor="end">repo-replay</text></svg>`;
 }

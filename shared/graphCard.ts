@@ -6,7 +6,7 @@ import { cardTitle, countTicks, fmt, keyPct as pct, monthYear, THEMES, wording, 
 // is laid out without a simulation (angles by size) so the server can draw it in a millisecond or two.
 
 const W = 800;
-const H = 480;
+const H = 400;
 const LOOP = 12;
 const DRAW = 8.5;
 const KEYS = 24;
@@ -15,7 +15,7 @@ const MAX_TOP = 36;
 const MAX_INNER = 90;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const radius = (files: number) => 2.5 + Math.pow(Math.max(files, 0), 0.33) * 1.7;
+const radius = (files: number) => Math.min(34, 2.5 + Math.pow(Math.max(files, 0), 0.33) * 1.6);
 
 /** Files per folder two levels down ("packages/svelte"), from the newest snapshot's file list. */
 export function innerFolders(paths: string[], entries: [number | string, number, number][]): [string, number][] {
@@ -66,14 +66,16 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
     order.push(list[i]);
     if (j !== i) order.push(list[j]);
   }
-  const cx = W / 2, cy = 268, rx = 230, ry = 112;
+  const cx = W / 2, cy = 222, rx = 240, ry = 82;
   let angle = -Math.PI / 2;
   const at = new Map<string, { x: number; y: number; a: number }>();
   for (const f of order) {
     const share = ((Math.sqrt(f.max) / total) * 0.6 + (1 / list.length) * 0.4) * Math.PI * 2;
     const a = angle + share / 2;
     angle += share;
-    at.set(f.name, { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, a });
+    // big dots at the top or bottom of the ring are nudged in, clear of the title and the key
+    const r = radius(f.max);
+    at.set(f.name, { x: cx + Math.cos(a) * rx, y: Math.min(H - 66 - r, Math.max(96 + r, cy + Math.sin(a) * ry)), a });
   }
 
   // grows through the snapshots: a few keyframes of scale for each dot
@@ -132,7 +134,7 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
       const spread = Math.min(1.4, 0.24 * kids.length);
       const a = p.a + (kids.length > 1 ? (j / (kids.length - 1) - 0.5) * spread : 0);
       const d = 30 + radius(f.max) + (j % 2) * 14;
-      const kx = p.x + Math.cos(a) * d * 1.5, ky = p.y + Math.sin(a) * d;
+      const kx = p.x + Math.cos(a) * d * 1.5, ky = Math.min(H - 66, Math.max(98, p.y + Math.sin(a) * d * 0.7));
       const kidShow = f.last > 0 ? appear(f.first + (model.t1 - f.first) * 0.15) : present(f.series, f.first);
       edges += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${kx.toFixed(1)}" y2="${ky.toFixed(1)}" stroke="${th.faint}" class="${kidShow}"/>`;
       dots += `<circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="${(radius(files) * 0.8).toFixed(1)}" fill="${colour(f.name)}" class="${kidShow}"><title>${esc(words.part(path))}: ${fmt(files)} ${words.unit}</title></circle>`;
