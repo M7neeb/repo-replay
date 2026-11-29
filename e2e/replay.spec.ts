@@ -384,8 +384,8 @@ test('famous projects can be browsed, filtered and opened', async ({ page }) => 
   await expect(tiles.first().locator('img')).toHaveAttribute('src', /style=graph/);
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await expect(tiles).toHaveCount(all);
-  await page.getByRole('link', { name: /facebook\/react/ }).click();
-  await expect(page).toHaveURL(/\/facebook\/react$/);
+  await page.getByRole('link', { name: /react\/react/ }).click();
+  await expect(page).toHaveURL(/\/react\/react$/);
   // back returns to the list
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Famous projects, replayed' })).toBeVisible();

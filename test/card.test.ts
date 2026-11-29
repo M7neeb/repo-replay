@@ -93,3 +93,18 @@ it('only answers for .svg names and real repo names', async () => {
   expect((await get('/api/card/ana/notes')).res.status).toBe(404);
   expect((await get('/api/card/-bad-/notes.svg')).res.status).toBe(404);
 });
+
+it('keeps drawing a moved repo’s card under its old name', async () => {
+  const moved: FakeRepo = { owner: 'react', name: 'react', formerly: 'facebook/react', commits: 30, files: 20, firstAt: NOW - 400 * DAY, headAt: NOW };
+  const gh = fakeGitHub([moved]);
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => gh.fetch(String(input), init));
+  const get = async (path: string) => (await apiFor(env)(path)).text();
+  // opened by its old name, it is read and saved under the new one
+  const { replay } = await loadReplay({ owner: 'facebook', name: 'react' }, { api: apiFor(env) });
+  expect(`${replay.repo.owner}/${replay.repo.name}`).toBe('react/react');
+  expect(await get('/api/card/react/react.svg')).not.toContain('No replay');
+  // a README that still uses the old name gets the card too
+  const old = await get('/api/card/facebook/react.svg');
+  expect(old).not.toContain('No replay');
+  expect(old).toContain('Files over time');
+});

@@ -4,6 +4,8 @@
 export interface FakeRepo {
   owner: string;
   name: string;
+  /** An old owner/name that still leads here, as GitHub does for moved and renamed repos. */
+  formerly?: string;
   commits: number;
   /** Files in the project at the latest commit. */
   files: number;
@@ -108,6 +110,7 @@ export interface FakeOptions {
 
 export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
   const built = new Map(repos.map((r) => [`${r.owner}/${r.name}`.toLowerCase(), new Built(r)]));
+  for (const r of repos) if (r.formerly) built.set(r.formerly.toLowerCase(), built.get(`${r.owner}/${r.name}`.toLowerCase())!);
   const calls: string[] = [];
   const state = { graphqlLeft: options.graphqlLeft ?? 5000, coreLeft: options.coreLeft ?? 5000 };
   const resetAt = options.resetAt ?? Math.floor(Date.now() / 1000) + 1800;

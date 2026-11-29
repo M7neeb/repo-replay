@@ -85,6 +85,11 @@ export function latestKey(owner: string, name: string): string {
   return `latest:v1:${owner.toLowerCase()}/${name.toLowerCase()}`;
 }
 
+/** A repo's old name (before a move or rename) points at its new one, so cards using the old name still work. */
+export function movedKey(owner: string, name: string): string {
+  return `moved:v1:${owner.toLowerCase()}/${name.toLowerCase()}`;
+}
+
 export function replayPrefix(owner: string, name: string): string {
   return `replay:v1:${owner.toLowerCase()}/${name.toLowerCase()}@`;
 }

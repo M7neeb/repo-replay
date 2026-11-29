@@ -7,7 +7,7 @@ import { npmPackage, weeklyDownloads } from '../../../../server/stats';
 import { BUILD, type BundleMeta } from '../../../../shared/bundle';
 import { isOwner, isRepoName } from '../../../../shared/names';
 import { MAX_FULL_COMMITS, MAX_SNAPSHOTS, pieceKey, type RepoHeader } from '../../../../shared/pieces';
-import { replayKey, replayPrefix, type RepoInfo } from '../../../../shared/replay';
+import { movedKey, replayKey, replayPrefix, type RepoInfo } from '../../../../shared/replay';
 
 const META = `query Meta($owner: String!, $name: String!, $nested: String!) {
   rateLimit { remaining resetAt }
@@ -84,7 +84,7 @@ async function newestStored(env: Env, owner: string, name: string): Promise<stri
   }
 }
 
-export const onRequestGet: PagesFunction<Env> = async ({ params, env }) => {
+export const onRequestGet: PagesFunction<Env> = async ({ params, env, waitUntil }) => {
   const owner = String(params.owner);
   const name = String(params.name);
   if (!isOwner(owner) || !isRepoName(name)) return fail('bad_request');
@@ -119,6 +119,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ params, env }) => {
     if (repo.watchers) info.watchers = repo.watchers.totalCount;
     if (repo.issues) info.openIssues = repo.issues.totalCount;
 
+    // asked by an old name: remember where it went, for README cards that still use the old one
+    if (`${owner}/${name}`.toLowerCase() !== `${info.owner}/${info.name}`.toLowerCase() && env.REPLAYS) {
+      waitUntil(env.REPLAYS.put(movedKey(owner, name), `${info.owner}/${info.name}`, { expirationTtl: 365 * 86400 }).catch(() => {}));
+    }
     const stored = await storedReplay(env, replayKey(info));
     if (stored) return bundleResponse(stored, false);
 

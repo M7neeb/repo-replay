@@ -9,7 +9,7 @@ export const GALLERY: GalleryGroup[] = [
   {
     name: 'For the web',
     repos: [
-      { owner: 'facebook', name: 'react', what: 'UI library' },
+      { owner: 'react', name: 'react', what: 'UI library' },
       { owner: 'vuejs', name: 'core', what: 'Vue 3' },
       { owner: 'sveltejs', name: 'svelte', what: 'UI compiler' },
       { owner: 'angular', name: 'angular', what: 'App framework' },
