@@ -126,3 +126,19 @@ export const cardChart = (p: Profile): ProfileChart => profileChart(p, Math.max(
 export function profileSnapshots(c: ProfileChart): LightSnapshot[] {
   return c.ats.map((at, i) => ({ at, files: c.model.rows[i + 1].files, truncated: false, counts: new Map(c.perRow[i].map((n, k) => [c.names[k], n] as [string, number]).filter(([, n]) => n > 0)) }));
 }
+
+/**
+ * For the graph card: each described repo's top folders as "repo/folder", sized by the repo's commits
+ * shared out by how much each folder holds, so they grow with the repo on the card as on the page.
+ */
+export function profileInner(p: Profile, c: ProfileChart): [string, number][] {
+  const out: [string, number][] = [];
+  p.committed.forEach((r, k) => {
+    const d = p.details?.[r.repo];
+    const name = c.names[k];
+    if (!d || !d.folders.length || name.includes('/')) return;
+    const total = d.folders.reduce((s, [, n]) => s + Math.max(n, 1), 0);
+    for (const [folder, n] of d.folders) out.push([`${name}/${folder}`, Math.max(1, Math.round((r.commits * Math.max(n, 1)) / total))]);
+  });
+  return out.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+}

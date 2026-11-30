@@ -122,7 +122,7 @@ it('draws a person’s README card in both styles from their saved profile', asy
     expect(text, q).not.toContain('files in');
     expect(text, q).not.toContain('secret-plans');
     // repos are named as repos, not as folders
-    expect(text, q).not.toContain('big/');
+    expect(text, q).not.toContain('>big/<');
     expect(text, q).toContain('>big<');
     // a few years of weekly rows are thinned out for the card
     expect((text.match(/commits by /g) ?? []).length, q).toBeLessThanOrEqual(62);
@@ -216,4 +216,44 @@ it('learns what the busiest repos are made of, never naming private ones, and ke
   expect(again.cached).toBe(true);
   expect(again.profile.details?.['ana/big']).toBeDefined();
   expect(gh.calls.filter((c) => c === 'graphql:Repos')).toHaveLength(1);
+});
+
+it('catches a profile card up by itself once its saved copy is a day old', async () => {
+  await loadProfile('ana', { api: apiFor(env) });
+  const count = async (q = '') => /([\d,]+)<\/text><text[^>]*>commits by [A-Za-z]+ \d+<\/text><\/g>(?!.*commits by)/s.exec(await (await apiFor(env)(`/api/card/ana.svg${q}`)).text())?.[1];
+  const before = await count();
+  // a fresh copy is left alone
+  expect(gh.calls.filter((c) => c === 'graphql:User')).toHaveLength(1);
+  await count();
+  expect(gh.calls.filter((c) => c === 'graphql:User')).toHaveLength(1);
+
+  // a day later, Ana has committed more, and nobody has opened her replay
+  const key = [...kv.store.keys()].find((k) => k.startsWith('profile:'))!;
+  const old = kv.store.get(key)!;
+  const dayAgo = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+  kv.store.set(key, { value: old.value.replace(/^(repo-replay \d+ )\S+/, `$1${dayAgo}`), metadata: { ...(old.metadata as object), builtAt: dayAgo } });
+  ana.days.push(['ana/notes', Date.now() / 1000 - 3600, 40]);
+  try {
+    // this view still shows what was saved, and reads her again in the background
+    expect(await count()).toBe(before);
+    expect(gh.calls.filter((c) => c === 'graphql:User')).toHaveLength(2);
+    const after = await count();
+    expect(Number(after!.replace(/,/g, ''))).toBe(Number(before!.replace(/,/g, '')) + 40);
+    // the refreshed copy still has what her repos are made of
+    expect(await (await apiFor(env)('/api/card/ana.svg?style=graph')).text()).toContain('big/src');
+  } finally {
+    ana.days.pop();
+  }
+});
+
+it('reads a stale profile again only once, however many cards ask at the same time', async () => {
+  await loadProfile('ana', { api: apiFor(env) });
+  const key = [...kv.store.keys()].find((k) => k.startsWith('profile:'))!;
+  const old = kv.store.get(key)!;
+  const dayAgo = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+  kv.store.set(key, { value: old.value.replace(/^(repo-replay \d+ )\S+/, `$1${dayAgo}`), metadata: { ...(old.metadata as object), builtAt: dayAgo } });
+  // GitHub fetches a README's cards at the same moment: light, dark, each style
+  await Promise.all([apiFor(env)('/api/card/ana.svg'), apiFor(env)('/api/card/ana.svg?style=graph'), apiFor(env)('/api/card/ana.svg?theme=dark')]);
+  await apiFor(env)('/api/card/ana.svg');
+  expect(gh.calls.filter((c) => c === 'graphql:User').length).toBeLessThanOrEqual(2);
 });

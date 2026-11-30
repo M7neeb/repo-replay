@@ -176,7 +176,9 @@ export function graphCardSvg(model: ChartModel, snapshots: LightSnapshot[], inne
     if (f.last <= 0) continue;
     const p = at.get(f.name)!;
     const name = shorten(words.part(f.name), 34);
-    const w = name.length * 8.2, y = p.y + radius(f.max) + 17;
+    // folders fan out away from the middle; under a dot in the lower half they'd cover its name, so it goes on top
+    const above = p.y > cy && (innerByTop.get(f.name)?.length ?? 0) > 0;
+    const w = name.length * 8.2, y = above ? p.y - radius(f.max) - 9 : p.y + radius(f.max) + 17;
     // a name near the side moves in so it stays on the card
     const x = Math.min(W - 28 - w / 2, Math.max(28 + w / 2, p.x));
     const box = [x - w / 2, y - 13, x + w / 2, y + 4];

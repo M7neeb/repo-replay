@@ -103,7 +103,8 @@ Everything else reads saved replays and never calls GitHub:
   text from pre-rendered Noto Sans glyphs (`server/glyphs.ts`, made by `scripts/glyphs.mjs`) and
   writes the PNG with a run-length encoder. Each picture is drawn once and then cached.
 - `GET /api/card/:name.svg` (the same options): a person's card for their profile README,
-  from their saved profile.
+  from their saved profile. When that copy is more than about a day old, the card reads the person
+  again in the background (finished years come from the cache), so a profile card keeps up on its own.
 - `GET /api/og/:name.png`: a person's picture for link previews, drawn like a repo's.
 - `/:name`: the app's page with that person's title and preview picture filled in.
 - `GET /api/saved/:owner/:name`: the replay on the home page.

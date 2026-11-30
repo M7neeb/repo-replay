@@ -13,5 +13,7 @@ export async function savedProfile(env: Env, login: string, year?: number): Prom
   const pieces = bundle.pieces.map((s) => decodePiece(s.body) as unknown as ProfilePiece);
   const user = pieces.find((p) => p.kind === 'user');
   if (!user || (year !== undefined && !user.years.includes(year))) return null;
-  return profileFromPieces(pieces, year);
+  const profile = profileFromPieces(pieces, year);
+  profile.savedAt = Date.parse(bundle.builtAt) / 1000;
+  return profile;
 }

@@ -71,6 +71,8 @@ export interface YearData {
 }
 
 export const WEEK = 7 * 86400;
+/** A saved profile younger than this is used as it is; an older one is read again. */
+export const PROFILE_FRESH_SECONDS = 20 * 3600;
 export const MAX_YEARS = 25;
 const COPY_MIN = 20;
 
@@ -104,6 +106,8 @@ export interface Profile {
   everFirst?: Record<string, number>;
   /** for one year: the commits GitHub counted the year before, when that year is known */
   previousCommits?: number;
+  /** when the saved copy this came from was built, unix seconds (server side only) */
+  savedAt?: number;
   /** what the busiest repos are made of, when it was read */
   details?: Record<string, RepoDetail>;
   /** commits per week from week0, all repos together */
