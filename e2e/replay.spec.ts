@@ -132,7 +132,7 @@ test('back goes home and forward opens the replay again', async ({ page }) => {
 test('another repo goes back to the paste box', async ({ page }) => {
   await serveSaved(page);
   await page.goto('/sveltejs/svelte');
-  await page.getByRole('link', { name: 'Another repo' }).click();
+  await page.getByRole('link', { name: 'Another repo', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByLabel('GitHub link')).toBeVisible();
 });
