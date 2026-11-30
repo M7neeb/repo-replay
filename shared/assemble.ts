@@ -230,5 +230,22 @@ export function assemble(pieces: Piece[], builtAt: string): Replay {
   });
   snapshots.sort((a, b) => a.at - b.at);
 
-  return { format: FORMAT, builtAt, repo, timeline, authors, paths, snapshots, moments: [] };
+  return { format: FORMAT, builtAt, repo, timeline, authors, paths, snapshots: withoutStrays(snapshots), moments: [] };
+}
+
+/**
+ * Leaves out a point in time that a side branch got into. A sampled history picks a commit near each date,
+ * and in a repo with long-lived branches merged in (React has several) that commit can belong to a branch
+ * holding a different set of files: a few hundred files between two points of a thousand or more. Such a
+ * point is far below (or above) both neighbours while they roughly agree; a real cleanup stays down. The
+ * first and the newest point are always kept.
+ */
+export function withoutStrays<T extends { files: number }>(list: T[]): T[] {
+  return list.filter((s, i) => {
+    if (i === 0 || i === list.length - 1) return true;
+    const a = list[i - 1].files, b = list[i + 1].files;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (lo < 20 || lo < hi * 0.5) return true;
+    return !(s.files < lo * 0.6 || s.files > hi * 1.6);
+  });
 }

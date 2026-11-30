@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { assemble, median, typical } from './assemble';
+import { describe, expect, it } from 'vitest';
+import { assemble, median, typical, withoutStrays } from './assemble';
 import { bucketEdges, BUCKETS, pieceKey, type Piece } from './pieces';
 
 it('takes the middle value', () => {
@@ -32,4 +32,21 @@ it('estimates a sampled period from its typical commit, so one huge commit canno
   ];
   const last = assemble(pieces, 'now').timeline.at(-1)!;
   expect(last.slice(1, 5)).toEqual([1000, 20_000, 2000, 3000]);
+});
+
+describe('points from side branches', () => {
+  const pts = (files: number[]) => files.map((f) => ({ files: f }));
+  it('are left out when both neighbours agree and the point doesn’t', () => {
+    // React's real counts around two such points
+    expect(withoutStrays(pts([1062, 208, 1579, 1827])).map((p) => p.files)).toEqual([1062, 1579, 1827]);
+    expect(withoutStrays(pts([2005, 2083, 451, 1696, 1186])).map((p) => p.files)).toEqual([2005, 2083, 1696, 1186]);
+    expect(withoutStrays(pts([500, 4000, 520, 530])).map((p) => p.files)).toEqual([500, 520, 530]);
+  });
+  it('keep real growth, real cleanups, small projects and both ends', () => {
+    expect(withoutStrays(pts([100, 400, 900, 1600])).map((p) => p.files)).toEqual([100, 400, 900, 1600]);
+    expect(withoutStrays(pts([1000, 1100, 300, 320, 340])).map((p) => p.files)).toEqual([1000, 1100, 300, 320, 340]);
+    expect(withoutStrays(pts([3, 12, 2, 14])).map((p) => p.files)).toEqual([3, 12, 2, 14]);
+    expect(withoutStrays(pts([50, 1000, 1100])).map((p) => p.files)).toEqual([50, 1000, 1100]);
+    expect(withoutStrays(pts([1000, 1100, 90])).map((p) => p.files)).toEqual([1000, 1100, 90]);
+  });
 });

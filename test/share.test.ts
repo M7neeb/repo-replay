@@ -155,6 +155,8 @@ it('gives a race link both names, and their numbers once both are replayed', asy
   const after = await (await apiFor(env)('/compare?a=Acme/Widget&b=big/kernel')).text();
   expect(meta(after, 'og:title')).toBe('Widget vs kernel, raced');
   expect(meta(after, 'og:description')).toMatch(/^Widget: 3,000 commits and [\d,]+ files\. kernel: 250,000 commits and [\d,]+ files\./);
+  // a name that says nothing alone gets its owner, as on the page
+  expect(await (await apiFor(env)('/compare?a=react/react&b=vuejs/core')).text()).toContain('<title>react vs vuejs/core · repo-replay</title>');
   // a page with no pair is the plain page
   expect(await (await apiFor(env)('/compare')).text()).toContain('<title>repo-replay</title>');
 }, 60_000);

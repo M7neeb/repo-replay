@@ -38,15 +38,18 @@ export async function canSaveVideo(format: VideoFormat = 'square'): Promise<bool
   return canEncodeVideo('avc', { width: FORMATS[format].w, height: FORMATS[format].h, bitrate: BITRATE });
 }
 
-export async function makeVideo(
-  model: ChartModel,
-  commits: number,
-  opts: { theme: ThemeName; data: StageData; view: View; format?: VideoFormat; about?: string; caption?: (t: number) => string; recap?: { title: string; lines: string[] }; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+/**
+ * Encodes `total` frames, each drawn by `draw(ctx, i)`, into an MP4 of the given shape. The replay and the
+ * race share it.
+ */
+export async function encodeVideo(
+  format: VideoFormat,
+  total: number,
+  draw: (ctx: CanvasRenderingContext2D, i: number) => void,
+  opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {},
 ): Promise<Blob> {
-  const format = opts.format ?? 'square';
   if (!(await canSaveVideo(format))) throw new VideoUnsupported();
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output } = await import('mediabunny');
-
   const canvas = document.createElement('canvas');
   canvas.width = FORMATS[format].w;
   canvas.height = FORMATS[format].h;
@@ -57,16 +60,10 @@ export async function makeVideo(
   const source = new CanvasSource(canvas, { codec: 'avc', bitrate: BITRATE, keyFrameInterval: 2 });
   output.addVideoTrack(source, { frameRate: FPS });
   await output.start();
-
-  const duration = durationFor(model.t1 - model.t0, commits);
-  const stage = new Stage(opts.data);
-  stage.view = opts.view;
-  const frame = { model, stage, commits, theme: opts.theme, duration, about: opts.about, caption: opts.caption, format, recap: opts.recap };
-  const total = frameCount(duration, !!opts.recap);
   try {
     for (let i = 0; i < total; i++) {
       opts.signal?.throwIfAborted();
-      drawFrame(ctx, frame, progressAtFrame(i, duration), (i * 1000) / FPS, Math.max(0, i / FPS - LEAD - duration));
+      draw(ctx, i);
       await source.add(i / FPS, 1 / FPS);
       if (i % 10 === 0) opts.onProgress?.(i, total);
     }
@@ -78,4 +75,18 @@ export async function makeVideo(
   }
   opts.onProgress?.(total, total);
   return new Blob([output.target.buffer!], { type: 'video/mp4' });
+}
+
+export async function makeVideo(
+  model: ChartModel,
+  commits: number,
+  opts: { theme: ThemeName; data: StageData; view: View; format?: VideoFormat; about?: string; caption?: (t: number) => string; recap?: { title: string; lines: string[] }; signal?: AbortSignal; onProgress?: (done: number, total: number) => void },
+): Promise<Blob> {
+  const format = opts.format ?? 'square';
+  const duration = durationFor(model.t1 - model.t0, commits);
+  const stage = new Stage(opts.data);
+  stage.view = opts.view;
+  const frame = { model, stage, commits, theme: opts.theme, duration, about: opts.about, caption: opts.caption, format, recap: opts.recap };
+  const total = frameCount(duration, !!opts.recap);
+  return encodeVideo(format, total, (ctx, i) => drawFrame(ctx, frame, progressAtFrame(i, duration), (i * 1000) / FPS, Math.max(0, i / FPS - LEAD - duration)), opts);
 }

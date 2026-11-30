@@ -447,6 +447,26 @@ test('two repos can be raced, by date or from their first commits, and the link 
   await expect(page.getByRole('heading', { level: 1 })).toContainText('svelte vs widget');
 });
 
+test('a race can be saved as a video', async ({ page }) => {
+  test.setTimeout(180_000);
+  await watchBlocked(page);
+  await serveSaved(page);
+  await serveSaved(page, 'acme', 'widget', { sampled: true });
+  await page.goto('/compare?a=sveltejs/svelte&b=acme/widget');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('radio', { name: 'Tall, for Reels and TikTok' }).check();
+  await page.getByRole('button', { name: 'Save video' }).click();
+  await expect(page.getByRole('link', { name: 'Download the video' }).or(page.getByRole('button', { name: 'Save or share the video' }))).toBeVisible({ timeout: 170_000 });
+  const head = await page.evaluate(async () => {
+    const a = document.querySelector<HTMLAnchorElement>('.video a[download]');
+    if (!a) return null;
+    const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
+    return { box: String.fromCharCode(...bytes.subarray(4, 8)), name: a.download };
+  });
+  expect(await blocked(page)).toEqual([]);
+  if (head) expect(head).toEqual({ box: 'ftyp', name: 'svelte-vs-widget-tall.mp4' });
+});
+
 test('the card maker changes the card and the README line together', async ({ page }) => {
   await serveSaved(page);
   await page.goto('/sveltejs/svelte');

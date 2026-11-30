@@ -3,7 +3,7 @@
   import { fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { bytesText, fmt, monthYear } from '../../shared/chart';
-  import { race, raceEvents, raceLine, valuesAt, type RaceAlign, type RaceMeasure } from '../../shared/race';
+  import { race, raceCaption, raceEvents, raceLabel, raceLine, valuesAt, type RaceAlign, type RaceMeasure } from '../../shared/race';
   import type { Replay } from '../../shared/replay';
   import { loadReplay, LoadError, type Progress } from './build';
   import { errorText, progressShare, progressText } from './messages';
@@ -11,6 +11,8 @@
   import { RaceStage } from './raceStage';
   import { parseRepoUrl, type RepoRef } from './repoUrl';
   import { summarize } from './summary';
+  import SaveVideo from './SaveVideo.svelte';
+  import type { VideoFormat } from './video';
 
   // Two repos on one chart. Both are read (or opened from their saved copies) side by side, then raced by
   // date or from their first commits, in commits, files or size.
@@ -75,18 +77,7 @@
   });
   const x = $derived(r ? r.x0 + progress * (r.x1 - r.x0) : 0);
   const now = $derived(r ? valuesAt(r, x) : [0, 0]);
-  const caption = $derived.by(() => {
-    if (!r) return '';
-    let latest = null;
-    for (const e of events) if (e.x <= x) latest = e;
-    if (latest && x - latest.x <= (r.x1 - r.x0) / 8) return latest.caption;
-    const [va, vb] = now;
-    if (!va && !vb) return '';
-    if (!va || !vb) return `Only \`${(va ? r.a : r.b).label}\` so far`;
-    const [lead, other, hi, lo] = va >= vb ? [r.a, r.b, va, vb] : [r.b, r.a, vb, va];
-    const times = hi / lo;
-    return times >= 1.95 ? `\`${lead.label}\` is ${times >= 9.5 ? Math.round(times) : +times.toFixed(1)} times the size of \`${other.label}\`` : `\`${lead.label}\` is ahead of \`${other.label}\``;
-  });
+  const caption = $derived(r ? raceCaption(r, events, x) : '');
   const enter = { y: reduceMotion ? 0 : 10, duration: reduceMotion ? 0 : 280, easing: cubicOut };
 
   let frame = 0, last = 0;
@@ -162,6 +153,15 @@
     ];
   });
 
+  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+    if (!r || !replays) throw new Error('nothing to race');
+    const { makeRaceVideo } = await import('./raceVideo');
+    // its own stage, so the video's scale starts fresh whatever the page is showing
+    const own = new RaceStage(r, events, value, short);
+    const about = `${measure === 'bytes' ? 'Size' : measure === 'commits' ? 'Commits' : 'Files'}, ${align === 'date' ? 'by date' : 'from each one’s first commit'}`;
+    return makeRaceVideo({ race: r, events, stage: own, about, value, theme: dark ? 'dark' : 'light', format }, Math.max(replays[0].repo.commits, replays[1].repo.commits), { signal, onProgress });
+  }
+
   let copied = $state(false);
   async function copyLink() {
     try {
@@ -178,7 +178,7 @@
 
 <section class="race" aria-labelledby="race-title">
   <h1 id="race-title">
-    {#if a && b}<span class="ca">{a.name}</span> <span class="vs">vs</span> <span class="cb">{b.name}</span>{:else}Race two repos{/if}
+    {#if a && b}<span class="ca">{r ? r.a.label : raceLabel(a.owner, a.name)}</span> <span class="vs">vs</span> <span class="cb">{r ? r.b.label : raceLabel(b.owner, b.name)}</span>{:else}Race two repos{/if}
   </h1>
 
   <form class="pick" onsubmit={submit} novalidate>
@@ -264,6 +264,9 @@
       </tbody>
     </table>
 
+    <div class="video">
+      {#key `${measure}-${align}`}<SaveVideo make={makeTheVideo} fileName="{r.a.name}-vs-{r.b.name}.mp4" shareTitle="{r.a.label} vs {r.b.label}" seconds={duration + 4} />{/key}
+    </div>
     <div class="actions">
       <button class="btn" onclick={copyLink}>{copied ? 'Link copied' : 'Copy link to this race'}</button>
       <a class="btn" href="/{r.a.owner}/{r.a.name}" onclick={(e) => { e.preventDefault(); go(`/${r!.a.owner}/${r!.a.name}`); }}>Replay {r.a.label}</a>
@@ -320,6 +323,7 @@
   .facts thead th { font-weight: 700; border-bottom: 2px solid var(--line); overflow-wrap: anywhere; }
   .facts thead .ca { box-shadow: inset 0 -3px 0 var(--s1); } .facts thead .cb { box-shadow: inset 0 -3px 0 var(--s2); }
   .facts td.win { font-weight: 700; }
+  .video { max-width: 360px; margin-top: 24px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
   .btn { height: 40px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunk); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; cursor: pointer; text-decoration: none; }
   .btn:hover { border-color: var(--muted); }

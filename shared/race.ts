@@ -50,7 +50,12 @@ export function raceLine(replay: Replay, measure: RaceMeasure): RaceLine {
   pts.sort((a, b) => a[0] - b[0]);
   const last = pts[pts.length - 1]?.[1] ?? 0;
   const start = pts.find((p) => p[1] > 0 && p[1] >= last * 0.005)?.[0] ?? t0;
-  return { start, owner: repo.owner, name: repo.name, label: GENERIC.has(repo.name.toLowerCase()) ? `${repo.owner}/${repo.name}` : repo.name, t0, t1, pts };
+  return { start, owner: repo.owner, name: repo.name, label: raceLabel(repo.owner, repo.name), t0, t1, pts };
+}
+
+/** What a race calls a repo: its name, or owner/name when the name says nothing on its own. */
+export function raceLabel(owner: string, name: string): string {
+  return GENERIC.has(name.toLowerCase()) ? `${owner}/${name}` : name;
 }
 
 /** Gives both lines a label; repos with the same name (two forks of "core") are told apart by owner. */
@@ -168,4 +173,17 @@ function ago(years: number): string {
   }
   const y = Math.round(years * 2) / 2;
   return `${y % 1 ? y.toFixed(1) : y} ${y === 1 ? 'year' : 'years'}`;
+}
+
+/** The caption at a point: a recent event, else who is ahead and by how much. */
+export function raceCaption(r: Race, events: RaceEvent[], x: number): string {
+  let latest: RaceEvent | null = null;
+  for (const e of events) if (e.x <= x) latest = e;
+  if (latest && x - latest.x <= (r.x1 - r.x0) / 8) return latest.caption;
+  const [va, vb] = valuesAt(r, x);
+  if (!va && !vb) return '';
+  if (!va || !vb) return `Only \`${(va ? r.a : r.b).label}\` so far`;
+  const [lead, other, hi, lo] = va >= vb ? [r.a, r.b, va, vb] : [r.b, r.a, vb, va];
+  const times = hi / lo;
+  return times >= 1.95 ? `\`${lead.label}\` is ${times >= 9.5 ? Math.round(times) : +times.toFixed(1)} times the size of \`${other.label}\`` : `\`${lead.label}\` is ahead of \`${other.label}\``;
 }
