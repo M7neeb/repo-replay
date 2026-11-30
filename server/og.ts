@@ -35,7 +35,7 @@ function mark(r: Raster, x: number, y: number) {
   r.polyline([p(3, 16), p(7, 11), p(11, 13), p(15, 7), p(19, 3)], 3.3, C.series[0]);
 }
 
-function brand(r: Raster) {
+export function brand(r: Raster) {
   const width = r.measure('repo-replay', 'r22');
   r.text('repo-replay', OG_W - 42, (H - 30) * S, 'r22', C.muted, 'end');
   mark(r, OG_W - 42 - width - 44, (H - 30) * S - 26);

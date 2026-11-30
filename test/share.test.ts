@@ -154,6 +154,15 @@ it('gives a race link both names, and their numbers once both are replayed', asy
   await loadReplay({ owner: 'big', name: 'kernel' }, { api: apiFor(env) });
   const after = await (await apiFor(env)('/compare?a=Acme/Widget&b=big/kernel')).text();
   expect(meta(after, 'og:title')).toBe('Widget vs kernel, raced');
+  const image = meta(after, 'og:image')!.replace(/&amp;/g, '&');
+  expect(image).toMatch(/\/api\/og-race\?a=Acme\/Widget&b=big\/kernel&v=[0-9a-f]{16}$/);
+  const png = await apiFor(env)(new URL(image).pathname + new URL(image).search);
+  expect(png.headers.get('content-type')).toBe('image/png');
+  expect(png.headers.get('cache-control')).toBe('public, max-age=604800');
+  const img = readPng(new Uint8Array(await png.arrayBuffer()));
+  expect([img.w, img.h]).toEqual([1200, 630]);
+  expect((await apiFor(env)('/api/og-race?a=Acme/Widget&b=nobody/here')).status).toBe(302);
+  expect((await apiFor(env)('/api/og-race?a=bad')).status).toBe(404);
   expect(meta(after, 'og:description')).toMatch(/^Widget: 3,000 commits and [\d,]+ files\. kernel: 250,000 commits and [\d,]+ files\./);
   // a name that says nothing alone gets its owner, as on the page
   expect(await (await apiFor(env)('/compare?a=react/react&b=vuejs/core')).text()).toContain('<title>react vs vuejs/core · repo-replay</title>');

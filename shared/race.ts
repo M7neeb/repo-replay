@@ -1,4 +1,4 @@
-import type { Replay } from './replay';
+import type { Replay, RepoInfo } from './replay';
 
 // Two repos on one chart. Each is a line of commits, files or bytes over time; the race lines them up
 // either by date (who was bigger in 2020) or by age (who grew faster in its first years), and says when
@@ -15,11 +15,7 @@ export interface RaceLine {
   /** first commit and newest commit, unix seconds */
   t0: number;
   t1: number;
-  /**
-   * when its real work starts: the first point holding half a percent of where it ends up. A few repos
-   * carry stray early commits (Go's history begins with jokes dated 1972), which would otherwise stretch
-   * a race by decades.
-   */
+  /** when its real work starts (see workStart), so stray early commits don't stretch a race by decades */
   start: number;
   /** [unix seconds, value], oldest first, starting at 0 on the first commit */
   pts: [number, number][];
@@ -37,20 +33,44 @@ export function raceLine(replay: Replay, measure: RaceMeasure): RaceLine {
     // the running total, thinned to a few hundred points so long histories stay light
     const every = Math.max(1, Math.ceil(replay.timeline.length / MAX_POINTS));
     let sum = 0;
-    pts = [[t0, 0]];
+    pts = [];
     replay.timeline.forEach((row, i) => {
       sum += row[1];
       if (i % every === every - 1 || i === replay.timeline.length - 1) pts.push([Math.min(Math.max(row[0], t0), t1), sum]);
     });
   } else {
-    pts = replay.snapshots.map((s): [number, number] => [Math.min(Math.max(s.at, t0), t1), measure === 'bytes' ? s.bytes : s.files]);
-    if (!pts.length || pts[0][0] > t0) pts.unshift([t0, 0]);
+    pts = replay.snapshots.map((s): [number, number] => [s.at, measure === 'bytes' ? s.bytes : s.files]);
   }
+  return lineFrom(repo, pts, workStart(replay.timeline, t0));
+}
+
+/**
+ * When a repo's real work starts. A few histories open with stray commits years before the rest (Go's with
+ * jokes dated 1972 to 1988): a gap of over three years in the commits, before even a hundredth of them,
+ * means the work starts after it. Otherwise it starts at the first commit.
+ */
+export function workStart(timeline: [number, number, ...number[]][], t0: number): number {
+  // a long history is kept as time slices, many of them empty; only the ones with commits count here
+  const rows = timeline.filter((r) => r[1] > 0);
+  const total = rows.reduce((s, r) => s + r[1], 0);
+  let before = 0, start = t0;
+  // the last such gap counts: Go's strays are themselves spread over years (1972, then 1988)
+  for (let i = 0; i + 1 < rows.length; i++) {
+    before += rows[i][1];
+    if (before > total * 0.01) break;
+    if (rows[i + 1][0] - rows[i][0] > 3 * 365.25 * 86400) start = rows[i + 1][0];
+  }
+  return start;
+}
+
+/** A line from points already read, [unix seconds, value]: for the server, which has no full replay. */
+export function lineFrom(repo: Pick<RepoInfo, 'owner' | 'name' | 'firstAt' | 'headAt'>, points: [number, number][], start = repo.firstAt): RaceLine {
+  const t0 = repo.firstAt, t1 = Math.max(repo.headAt, repo.firstAt + 1);
+  const pts = points.map(([t, v]): [number, number] => [Math.min(Math.max(t, t0), t1), v]);
   // times can repeat (commits made in the same second, or dated oddly); keep them in order
   pts.sort((a, b) => a[0] - b[0]);
-  const last = pts[pts.length - 1]?.[1] ?? 0;
-  const start = pts.find((p) => p[1] > 0 && p[1] >= last * 0.005)?.[0] ?? t0;
-  return { start, owner: repo.owner, name: repo.name, label: raceLabel(repo.owner, repo.name), t0, t1, pts };
+  if (!pts.length || pts[0][0] > t0) pts.unshift([t0, 0]);
+  return { start: Math.min(Math.max(start, t0), t1), owner: repo.owner, name: repo.name, label: raceLabel(repo.owner, repo.name), t0, t1, pts };
 }
 
 /** What a race calls a repo: its name, or owner/name when the name says nothing on its own. */

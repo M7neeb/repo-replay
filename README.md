@@ -35,8 +35,9 @@ arriving or taking over, the busiest stretch, a big cleanup.
 
 **Races.** `/compare?a=owner/repo&b=owner/repo` puts two projects on one chart, in commits, files
 or size, lined up by date or from each one's first commit, and says when the lead changed hands. The
-race starts where real work starts, so a few stray early commits (Go's history opens with jokes dated
-1972) don't stretch it by decades. Every repo page links to it.
+race starts where real work starts: a gap of years in the commits before even a hundredth of them
+means the commits before it are strays (Go's history opens with jokes dated 1972 and 1988), so they
+don't stretch it by decades. Every repo page links to it.
 
 **Famous projects.** `/explore` has two dozen well-known projects (React, Linux, Rust, PyTorch and
 more) as cards you can browse, filter and open.
@@ -111,6 +112,8 @@ Everything else reads saved replays and never calls GitHub:
   from their saved profile. When that copy is more than about a day old, the card reads the person
   again in the background (finished years come from the cache), so a profile card keeps up on its own.
 - `GET /api/og/:name.png`: a person's picture for link previews, drawn like a repo's.
+- `GET /api/og-race?a=owner/repo&b=owner/repo`: a race's picture for link previews, both projects'
+  files on one chart.
 - `/:name`: the app's page with that person's title and preview picture filled in.
 - `GET /api/saved/:owner/:name`: the replay on the home page.
 - `/:owner/:name`: the app's page with that repo's title and preview picture filled in.

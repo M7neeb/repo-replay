@@ -23,13 +23,13 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, next }) =
   // two repos of the same name are told apart by owner, as the race does
   const same = a.name.toLowerCase() === b.name.toLowerCase();
   const la = same ? `${a.owner}/${a.name}` : raceLabel(a.owner, a.name), lb = same ? `${b.owner}/${b.name}` : raceLabel(b.owner, b.name);
+  let image = `${url.origin}/preview.png`;
   let description = `${pair}: two GitHub projects raced from their first commits to today, by commits, files and size.`;
   try {
-    const [fa, fb] = await Promise.all([a, b].map(async (r) => {
-      const saved = await savedReplay(env, r.owner, r.name);
-      return saved ? shareFacts(saved.pieces) : null;
-    }));
-    if (fa && fb) {
+    const saved = await Promise.all([a, b].map((r) => savedReplay(env, r.owner, r.name)));
+    const [fa, fb] = saved.map((x) => (x ? shareFacts(x.pieces) : null));
+    if (fa && fb && saved[0] && saved[1]) {
+      image = `${url.origin}/api/og-race?a=${a.owner}/${a.name}&b=${b.owner}/${b.name}&v=${saved[0].head.slice(0, 8)}${saved[1].head.slice(0, 8)}`;
       description = `${la}: ${fmt(fa.repo.commits)} commits and ${fmt(fa.files)} files. ${lb}: ${fmt(fb.repo.commits)} commits and ${fmt(fb.files)} files. Watch them race from the first commit to today.`;
     }
   } catch {
@@ -39,8 +39,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, next }) =
     title: `${la} vs ${lb} · repo-replay`,
     ogTitle: `${la} vs ${lb}, raced`,
     description,
-    image: `${url.origin}/preview.png`,
-    imageAlt: 'repo-replay: see how any GitHub project grew',
+    image,
+    imageAlt: `Files in ${la} and ${lb} over the years, on one chart`,
   };
   const headers = new Headers(page.headers);
   headers.delete('content-length');

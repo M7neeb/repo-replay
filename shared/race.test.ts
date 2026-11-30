@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeReplay } from '../test/replays';
-import { race, raceEvents, raceLine, valueAt, valuesAt } from './race';
+import { race, raceEvents, raceLine, valueAt, valuesAt, workStart } from './race';
 
 // an older repo that grows slowly, and a younger one that grows fast and passes it
 const old = makeReplay([
@@ -75,15 +75,29 @@ it('names a repo with a name that says nothing by its owner too', () => {
 });
 
 it('starts the race where the real work starts, not at a few stray early commits', () => {
-  // a single file dated 1972, then the project proper from 2008
+  // four commits dated 1972 to 1988, then the project proper from 2008
   const go = makeReplay([
     { at: '1972-07-18', folders: { 'hello/': 1 } },
     { at: '2008-03-01', folders: { 'hello/': 1, 'src/': 400 } },
     { at: '2020-01-01', folders: { 'hello/': 1, 'src/': 9000 } },
   ], { owner: 'golang', name: 'go' });
+  go.timeline = [[T('1972-07-18'), 1, 0, 0, 1, -1], [T('1988-01-01'), 3, 0, 0, 1, -1], ...Array.from({ length: 400 }, (_, i): [number, number, number, number, number, number] => [T('2008-03-01') + i * 86400 * 10, 1, 0, 0, 1, -1])];
   const r = race(raceLine(go, 'files'), raceLine(young, 'files'), 'date');
   expect(r.x0).toBe(T('2008-03-01'));
   expect(raceEvents(r)[0].caption).toBe('`hare` starts, 11 years after `go`');
   // and by age, its first year is 2008's, not 1972's
   expect(valuesAt(race(raceLine(go, 'files'), raceLine(young, 'files'), 'age'), 0)[0]).toBe(401);
+});
+
+it('starts a repo with few points read at its first commit, however little the first point holds', () => {
+  // a big repo read at few points, steady commits from 2010: its start is 2010
+  const big = makeReplay([{ at: '2010-06-01', folders: { 'src/': 30 } }, { at: '2016-01-01', folders: { 'src/': 6000 } }, { at: '2026-01-01', folders: { 'src/': 60000 } }], { name: 'big' });
+  big.timeline = Array.from({ length: 500 }, (_, i): [number, number, number, number, number, number] => [T('2010-06-01') + i * 86400 * 7, 1, 0, 0, 1, -1]);
+  expect(raceLine(big, 'files').start).toBe(T('2010-06-01'));
+});
+
+it('finds the stray start in a history kept as time slices, empty ones and all', () => {
+  const slices: [number, number][] = [];
+  for (let y = 1972; y < 2026; y++) slices.push([T(`${y}-01-01`), y === 1972 ? 1 : y === 1988 ? 3 : y >= 2008 ? 4000 : 0]);
+  expect(workStart(slices, T('1972-01-01'))).toBe(T('2008-01-01'));
 });
