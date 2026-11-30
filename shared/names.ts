@@ -14,4 +14,4 @@ export function isSha(sha: string): boolean {
 }
 
 /** The site's own top-level paths, which can't be people. */
-export const SITE_PATHS = new Set(['api', 'assets', 'explore']);
+export const SITE_PATHS = new Set(['api', 'assets', 'explore', 'compare']);

@@ -33,6 +33,11 @@ arriving or taking over, the busiest stretch, a big cleanup.
   catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,
   hide parts of it, drop the background, add a border and pick a width; the line you copy keeps it.
 
+**Races.** `/compare?a=owner/repo&b=owner/repo` puts two projects on one chart, in commits, files
+or size, lined up by date or from each one's first commit, and says when the lead changed hands. The
+race starts where real work starts, so a few stray early commits (Go's history opens with jokes dated
+1972) don't stretch it by decades. Every repo page links to it.
+
 **Famous projects.** `/explore` has two dozen well-known projects (React, Linux, Rust, PyTorch and
 more) as cards you can browse, filter and open.
 

@@ -6,13 +6,16 @@
   import ProfilePlayer from './lib/ProfilePlayer.svelte';
   import { loadReplay, loadSaved, LoadError, type Loaded, type Progress } from './lib/build';
   import type { Replay } from '../shared/replay';
-  import { formatCount, plural } from './lib/summary';
+  import { plural } from './lib/summary';
   import Player from './lib/Player.svelte';
   import Gallery from './lib/Gallery.svelte';
+  import Race from './lib/Race.svelte';
+  import { errorText, progressShare, progressText } from './lib/messages';
 
   type View =
     | { kind: 'home' }
     | { kind: 'gallery' }
+    | { kind: 'race'; a: RepoRef | null; b: RepoRef | null; key: string }
     | { kind: 'loading'; ref: RepoRef; progress: Progress }
     | { kind: 'done'; ref: RepoRef; loaded: Loaded; seconds: number }
     | { kind: 'failed'; ref: RepoRef; error: LoadError }
@@ -124,7 +127,16 @@
   function route() {
     const ref = refFromPath(location.pathname);
     const person = personFromPath(location.pathname);
-    if (location.pathname === '/explore') {
+    if (location.pathname === '/compare') {
+      controller?.abort();
+      controller = null;
+      const q = new URLSearchParams(location.search);
+      const side = (v: string | null) => (v ? parseRepoUrl(`github.com/${v}`) : null);
+      const a = side(q.get('a')), b = side(q.get('b'));
+      view = { kind: 'race', a, b, key: location.search };
+      document.title = a && b ? `${a.name} vs ${b.name} · repo-replay` : 'Race two repos · repo-replay';
+      window.scrollTo(0, 0);
+    } else if (location.pathname === '/explore') {
       controller?.abort();
       controller = null;
       view = { kind: 'gallery' };
@@ -147,7 +159,7 @@
   }
 
   function go(path: string) {
-    if (location.pathname !== path) history.pushState(null, '', path);
+    if (location.pathname + location.search !== path) history.pushState(null, '', path);
     route();
   }
 
@@ -175,30 +187,6 @@
     return () => window.removeEventListener('popstate', route);
   });
 
-  function progressText(p: Progress, ref: RepoRef): string {
-    switch (p.stage) {
-      case 'start':
-        return `Looking up ${ref.owner}/${ref.name}`;
-      case 'history':
-        return p.unit === 'parts'
-          ? `Reading the history: ${p.done} of ${p.total} slices`
-          : `Reading the history: ${formatCount(p.done)} of ${plural(p.total, 'commit', 'commits')}`;
-      case 'files':
-        return `Looking at the files: ${p.done} of ${p.total} points in time`;
-      case 'save':
-        return 'Saving the replay';
-    }
-  }
-
-  function progressShare(p: Progress): number {
-    switch (p.stage) {
-      case 'start': return 0.03;
-      case 'history': return 0.05 + 0.55 * (p.total ? p.done / p.total : 0);
-      case 'files': return 0.6 + 0.35 * (p.total ? p.done / p.total : 0);
-      case 'save': return 0.97;
-    }
-  }
-
   function personProgressText(p: ProfileProgress, login: string): string {
     if (p.stage === 'start') return `Looking up ${login}`;
     if (p.stage === 'years') return `Reading their work: ${p.done} of ${plural(p.total, 'year', 'years')}`;
@@ -207,28 +195,6 @@
 
   function personShare(p: ProfileProgress): number {
     return p.stage === 'start' ? 0.05 : p.stage === 'years' ? 0.08 + 0.85 * (p.total ? p.done / p.total : 0) : 0.97;
-  }
-
-  function errorText(e: LoadError, person = false): string {
-    switch (e.kind) {
-      case 'not_found':
-        return person ? 'There’s no GitHub account with that name.' : 'This repo is private or doesn’t exist. repo-replay only works with public repos.';
-      case 'empty':
-        return person ? 'There’s nothing public to replay yet: no public contributions on GitHub.' : 'There’s nothing to replay yet. The project needs at least two commits.';
-      case 'busy': {
-        const at = e.retryAt ? new Date(e.retryAt * 1000) : null;
-        const time = at?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        return `repo-replay has used up its GitHub allowance for now. Replays already saved still open. Try this one again${time ? ` after ${time}` : ' in an hour'}.`;
-      }
-      case 'offline':
-        return 'Couldn’t connect. Check your internet and try again.';
-      case 'not_configured':
-        return 'repo-replay isn’t set up on this server yet.';
-      case 'upstream':
-        return 'GitHub didn’t answer properly. Try again in a minute.';
-      default:
-        return 'Something went wrong while building this replay. Try again.';
-    }
   }
 
   function savedNote(v: Extract<View, { kind: 'done' }>): string {
@@ -303,7 +269,8 @@
             <a href="/{ex}" onclick={(e) => { e.preventDefault(); link = `github.com/${ex}`; go(`/${ex}`); }}>{ex}</a>{i < EXAMPLES.length - 2 ? ', ' : i === EXAMPLES.length - 2 ? ' or ' : '.'}
           {/each}
           Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
-          Or <a href="/explore" onclick={(e) => { e.preventDefault(); go('/explore'); }}>browse famous projects</a>.
+          Or <a href="/explore" onclick={(e) => { e.preventDefault(); go('/explore'); }}>browse famous projects</a>,
+          or <a href="/compare" onclick={(e) => { e.preventDefault(); go('/compare'); }}>race two repos</a>.
         </p>
         <form class="year" onsubmit={seeYear} novalidate>
           <label for="me">Your {RECAP_YEAR} on GitHub</label>
@@ -354,6 +321,8 @@
         </div>
       </section>
     {/if}
+  {:else if view.kind === 'race'}
+    {#key view.key}<Race a={view.a} b={view.b} go={go} />{/key}
   {:else if view.kind === 'gallery'}
     <Gallery open={go} />
   {:else if view.kind === 'loading'}

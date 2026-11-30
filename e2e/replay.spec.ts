@@ -418,6 +418,35 @@ test('pointing at the graph picks a dot, and the graph doesn’t move the playhe
   await expect(canvas).toHaveAttribute('data-picked', '');
 });
 
+test('two repos can be raced, by date or from their first commits, and the link keeps the pair', async ({ page }) => {
+  await serveSaved(page);
+  await serveSaved(page, 'acme', 'widget', { sampled: true });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'race two repos' }).click();
+  await expect(page).toHaveURL(/\/compare$/);
+  await page.getByLabel('First repo').fill('sveltejs/svelte');
+  await page.getByLabel('Second repo').fill('not a repo');
+  await page.getByRole('button', { name: 'Race', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Give two GitHub repos');
+  await page.getByLabel('Second repo').fill('https://github.com/acme/widget');
+  await page.getByRole('button', { name: 'Race', exact: true }).click();
+  await expect(page).toHaveURL(/\/compare\?a=sveltejs\/svelte&b=acme\/widget$/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('svelte vs widget');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('slider', { name: 'Position in the race' }).fill('1000');
+  await expect(page.getByTestId('count-a')).toContainText('files');
+  await page.getByRole('button', { name: 'Commits', exact: true }).click();
+  await expect(page.getByTestId('count-a')).toContainText('commits');
+  // switching what is measured keeps the place in the race
+  await expect(page.getByRole('slider', { name: 'Position in the race' })).toHaveValue('1000');
+  await page.getByRole('button', { name: 'Same start' }).click();
+  await expect(page.getByRole('slider', { name: 'Position in the race' })).toHaveValue('1000');
+  await expect(page.locator('.facts')).toContainText('First commit');
+  // the link opens the same race
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('svelte vs widget');
+});
+
 test('the card maker changes the card and the README line together', async ({ page }) => {
   await serveSaved(page);
   await page.goto('/sveltejs/svelte');

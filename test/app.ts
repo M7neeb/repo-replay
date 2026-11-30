@@ -10,6 +10,7 @@ import { onRequestGet as og } from '../functions/api/og/[owner]/[file]';
 import { onRequestGet as saved } from '../functions/api/saved/[owner]/[name]';
 import { onRequestGet as page } from '../functions/[owner]/[name]';
 import { onRequestGet as personPage } from '../functions/[login]';
+import { onRequestGet as comparePage } from '../functions/compare';
 import { onRequestGet as personOg } from '../functions/api/og/[file]';
 import { onRequestGet as profileStart } from '../functions/api/profile/[login]';
 import { onRequestGet as profileYear } from '../functions/api/profile/[login]/[year]';
@@ -65,6 +66,7 @@ export function apiFor(env: Env, log: string[] = []): Api {
     else if (url.pathname === '/api/history') handler = history as Handler;
     else if (url.pathname === '/api/buckets') handler = buckets as Handler;
     else if (url.pathname === '/api/trees') handler = trees as Handler;
+    else if (url.pathname === '/compare') handler = comparePage as Handler;
     else if (pp && request.method === 'GET') {
       handler = personPage as Handler;
       params = { login: decodeURIComponent(pp[1]) };

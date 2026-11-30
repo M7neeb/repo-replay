@@ -11,6 +11,8 @@
   let moving = $state<string | null>(null);
   const shown = $derived(group === null ? GALLERY : GALLERY.filter((g) => g.name === group));
   const count = GALLERY.reduce((n, g) => n + g.repos.length, 0);
+  // pairs people argue about, each one two projects from the list
+  const RACES = [['react/react', 'vuejs/core'], ['golang/go', 'rust-lang/rust'], ['denoland/deno', 'oven-sh/bun'], ['microsoft/vscode', 'neovim/neovim'], ['python/cpython', 'nodejs/node'], ['postgres/postgres', 'redis/redis']];
 
   const card = (owner: string, name: string, dark: boolean, play: boolean) => {
     const q = [style === 'graph' && 'style=graph', dark && 'theme=dark', !play && 'speed=still', 'hide=legend'].filter(Boolean).join('&');
@@ -32,6 +34,13 @@
       <button aria-pressed={style === 'graph'} onclick={() => (style = 'graph')}>Graph</button>
     </div>
   </div>
+
+  <h2>Races</h2>
+  <ul class="races">
+    {#each RACES as [x, y] (x + y)}
+      <li><a href="/compare?a={x}&b={y}" onclick={(e) => { e.preventDefault(); open(`/compare?a=${x}&b=${y}`); }}><b class="ra">{x.split('/')[1]}</b> <span>vs</span> <b class="rb">{y.split('/')[1]}</b></a></li>
+    {/each}
+  </ul>
 
   {#each shown as g (g.name)}
     <h2>{g.name}</h2>
@@ -73,6 +82,11 @@
   .styles { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); }
   .styles button { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .styles button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
+  .races { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .races a { display: inline-flex; align-items: baseline; gap: 6px; height: 38px; align-items: center; padding: 0 14px; border: 1px solid var(--line); border-radius: 19px; color: var(--ink); text-decoration: none; font-size: 14px; transition: border-color 0.15s; }
+  .races a:hover { border-color: var(--muted); }
+  .races span { color: var(--muted); font-size: 12px; }
+  .ra { color: var(--s1); } .rb { color: var(--s2); }
   h2 { font-size: 15px; font-weight: 600; margin: 28px 0 12px; color: var(--muted); }
   .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px 20px; grid-template-columns: 1fr; }
   .grid a { display: grid; gap: 2px; color: var(--ink); text-decoration: none; }

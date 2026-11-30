@@ -325,6 +325,10 @@
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
         {copied ? 'Link copied' : 'Copy link'}
       </button>
+      <a class="btn" href="/compare?a={replay.repo.owner}/{replay.repo.name}">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 12.5l4-4 2.5 2L14 4.5"/><path d="M2 9.5l3-1.5 3 1 6-5" opacity="0.45"/></svg>
+        Race it against another repo
+      </a>
       <CardMaker
         heading="Put it in a README"
         blurb="Paste the line into this repo’s README, or into your profile README to show the project there. Pick a style: both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page."
@@ -423,6 +427,7 @@
   .keys { color: var(--muted); font-size: 12px; margin-left: auto; }
   .count small { font-size: 0.45em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
   @media (hover: none) { .keys { display: none; } }
+  a.btn { text-decoration: none; }
   .btn.small { height: 34px; padding: 0 14px; font-size: 14px; }
 
   .tablewrap { margin-top: 20px; font-size: 14px; }

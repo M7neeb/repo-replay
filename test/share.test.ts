@@ -145,3 +145,16 @@ it('keeps long names inside the share picture', async () => {
     }
   }
 });
+
+it('gives a race link both names, and their numbers once both are replayed', async () => {
+  const before = await (await apiFor(env)('/compare?a=Acme/Widget&b=big/kernel')).text();
+  expect(before).toContain('<title>Widget vs kernel · repo-replay</title>');
+  expect(meta(before, 'og:description')).toContain('two GitHub projects raced');
+  await loadReplay({ owner: 'Acme', name: 'Widget' }, { api: apiFor(env) });
+  await loadReplay({ owner: 'big', name: 'kernel' }, { api: apiFor(env) });
+  const after = await (await apiFor(env)('/compare?a=Acme/Widget&b=big/kernel')).text();
+  expect(meta(after, 'og:title')).toBe('Widget vs kernel, raced');
+  expect(meta(after, 'og:description')).toMatch(/^Widget: 3,000 commits and [\d,]+ files\. kernel: 250,000 commits and [\d,]+ files\./);
+  // a page with no pair is the plain page
+  expect(await (await apiFor(env)('/compare')).text()).toContain('<title>repo-replay</title>');
+}, 60_000);
