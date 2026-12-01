@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { durationFor } from './playback';
 import { FPS, frameCount, GIF, progressAtFrame, savedSeconds, timing } from './saveTiming';
 import { edgeFade } from './stage';
+import { captionSize } from './video';
 
 it('holds the first commit, plays at the player’s pace, then holds the finished chart', () => {
   const d = durationFor(10 * 365 * 86400, 11_549);
@@ -32,4 +33,18 @@ it('fades the ticker’s left edge only while history is scrolled off it', () =>
   expect(edgeFade(1000, 1000, 10_000)).toBe(0);
   expect(edgeFade(1250, 1000, 10_000)).toBe(0.5);
   expect(edgeFade(5000, 1000, 10_000)).toBe(1);
+});
+
+it('shrinks a long video caption to one line rather than letting it run into the chart', () => {
+  // a stand-in canvas: every character is half the font size wide
+  const ctx = { font: '', measureText(t: string) { return { width: t.length * 0.5 * Number(/(\d+)px/.exec(ctx.font)![1]) }; } } as unknown as CanvasRenderingContext2D;
+  const words = (s: string) => s.split(/(?<= )/).map((text) => ({ text, code: false }));
+  expect(captionSize(ctx, words('Passes 1,000 files'), 936)).toBe(40);
+  // Linux's: 47 characters, 940 px at 40 px, so a little smaller
+  const busy = words('The busiest stretch: 39,045 commits in 4 months');
+  const size = captionSize(ctx, busy, 936);
+  expect(size).toBeLessThan(40);
+  expect(busy.reduce((w, x) => w + x.text.length * 0.5 * size, 0)).toBeLessThanOrEqual(936);
+  // never below 28 px
+  expect(captionSize(ctx, words('x '.repeat(200)), 936)).toBe(28);
 });

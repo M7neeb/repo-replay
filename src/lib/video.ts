@@ -137,11 +137,26 @@ function drawReplay(ctx: Ctx, f: Frame, progress: number, now: number, height: n
   ctx.restore();
 }
 
+/**
+ * The caption's size: 40 px, or smaller down to 28 px so it fits on one line. A second line would run
+ * into the labels along the top of the chart.
+ */
+export function captionSize(ctx: Ctx, words: { text: string; code: boolean }[], width: number): number {
+  let text = 0, pads = 0;
+  for (const word of words) {
+    ctx.font = word.code ? `600 36px ${MONO}` : `500 40px ${FONT}`;
+    text += ctx.measureText(word.text).width;
+    if (word.code) pads += 20;
+  }
+  // the boxes around names keep their padding at any size
+  return text + pads <= width ? 40 : Math.max(28, Math.floor((40 * (width - pads)) / text));
+}
+
 function drawCaption(ctx: Ctx, caption: string, th: (typeof THEMES)[ThemeName]) {
   if (!caption) return;
-  const size = 40;
   const width = VIDEO_SIZE - PAD * 2;
   const words = captionParts(caption).flatMap((part) => part.text.split(/(?<= )/).filter(Boolean).map((text) => ({ text, code: part.code })));
+  const size = captionSize(ctx, words, width);
   const lines: { text: string; code: boolean; w: number }[][] = [[]];
   let used = 0;
   for (const word of words) {
@@ -158,7 +173,8 @@ function drawCaption(ctx: Ctx, caption: string, th: (typeof THEMES)[ThemeName]) 
   }
   lines.forEach((line, i) => {
     let x = PAD;
-    const y = 384 + i * 52;
+    // a second line, when even the smallest size needs one, stays clear of the chart's top labels
+    const y = (lines.length > 1 ? 372 : 384) + i * Math.round(size * 1.2);
     for (const word of line) {
       if (word.code) {
         ctx.fillStyle = th.grid;

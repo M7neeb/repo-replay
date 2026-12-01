@@ -3,7 +3,7 @@ import { raceCaption, valuesAt, type Race, type RaceEvent } from '../../shared/r
 import { durationFor } from './playback';
 import type { RaceStage } from './raceStage';
 import { encodeSaved, frameCount, progressAtFrame, timing, type SaveKind } from './saveVideo';
-import { FORMATS, type VideoFormat } from './video';
+import { captionSize, FORMATS, type VideoFormat } from './video';
 
 // A race as a video: the pair's names, both scores, the caption and the chart, square or tall, held on
 // the finish for a few seconds. Drawn with the same stage as the page.
@@ -80,15 +80,16 @@ export function drawRaceFrame(ctx: Ctx, f: RaceFrame, progress: number) {
 
   // the caption, names in code type
   const caption = raceCaption(r, f.events, x);
+  const parts = caption.split('`').map((text, i) => ({ text, code: i % 2 === 1 })).filter((p) => p.text);
+  // shrunk to fit one line, as on the replay's video
+  const cs = captionSize(ctx, parts, W - PAD * 2);
   let cx = PAD;
-  caption.split('`').forEach((part, i) => {
-    if (!part) return;
-    const code = i % 2 === 1;
-    ctx.font = code ? `600 36px ${MONO}` : `500 40px ${FONT}`;
+  parts.forEach(({ text: part, code }) => {
+    ctx.font = code ? `600 ${Math.round(cs * 0.9)}px ${MONO}` : `500 ${cs}px ${FONT}`;
     const w = ctx.measureText(part).width;
     if (code) {
       ctx.fillStyle = th.grid;
-      ctx.beginPath(); ctx.roundRect(cx, 392 - 34, w + 16, 46, 8); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(cx, 392 - Math.round(cs * 0.85), w + 16, Math.round(cs * 1.15), 8); ctx.fill();
       ctx.fillStyle = th.ink; ctx.fillText(part, cx + 8, 392);
       cx += w + 16;
     } else {
