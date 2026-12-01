@@ -33,4 +33,7 @@ html { scrollbar-color: var(--line) transparent; }
 * { scrollbar-width: thin; }
 ::selection { background: var(--s1); color: #fff; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+input { caret-color: var(--s1); }
+a { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
 button, input { font: inherit; color: inherit; }

@@ -259,56 +259,69 @@
 
 <main>
   {#if view.kind === 'home' || view.kind === 'failed' || view.kind === 'person-failed'}
-    <section class="home">
-      {#if view.kind === 'home'}
-        <h1>See how any GitHub project grew.</h1>
-        <p class="lede">Paste a public repo or someone’s GitHub profile and watch it grow, from the first commit to today, with the big moments marked.</p>
-      {/if}
-
-      <form onsubmit={submit} novalidate>
-        <label for="link">GitHub link</label>
-        <div class="row">
-          <input
-            id="link"
-            name="link"
-            type="text"
-            inputmode="url"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            placeholder="github.com/owner/repo or github.com/name"
-            bind:value={link}
-            bind:this={input}
-            aria-invalid={linkError ? 'true' : undefined}
-            aria-describedby={linkError ? 'link-error' : undefined}
-          />
-          <button type="submit">Replay</button>
-        </div>
-        {#if linkError}
-          <p id="link-error" class="error" role="alert">{linkError}</p>
+    <div class="landing">
+      <section class="home">
+        {#if view.kind === 'home'}
+          <h1>See how any GitHub project grew.</h1>
+          <p class="lede">Paste a public repo or someone’s GitHub profile and watch it grow, from the first commit to today, with the big moments marked.</p>
         {/if}
-      </form>
 
-      {#if view.kind === 'failed'}
-        <div class="problem" role="alert">
-          <strong>{view.ref.owner}/{view.ref.name}</strong>
-          <p>{errorText(view.error)}</p>
-        </div>
-      {:else if view.kind === 'person-failed'}
-        <div class="problem" role="alert">
-          <strong>{view.login}</strong>
-          <p>{errorText(view.error, true)}</p>
-        </div>
-      {:else}
-        <p class="try">
-          Try
-          {#each EXAMPLES as ex, i (ex)}
-            <a href="/{ex}" onclick={(e) => { e.preventDefault(); link = `github.com/${ex}`; go(`/${ex}`); }}>{ex}</a>{i < EXAMPLES.length - 2 ? ', ' : i === EXAMPLES.length - 2 ? ' or ' : '.'}
-          {/each}
-          Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
-          Or <a href="/explore" onclick={(e) => { e.preventDefault(); go('/explore'); }}>browse famous projects</a>,
-          or <a href="/compare" onclick={(e) => { e.preventDefault(); go('/compare'); }}>race two repos</a>.
-        </p>
+        <form onsubmit={submit} novalidate>
+          <label for="link">GitHub link</label>
+          <div class="row">
+            <input
+              id="link"
+              name="link"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="github.com/owner/repo or github.com/name"
+              bind:value={link}
+              bind:this={input}
+              aria-invalid={linkError ? 'true' : undefined}
+              aria-describedby={linkError ? 'link-error' : undefined}
+            />
+            <button type="submit">Replay</button>
+          </div>
+          {#if linkError}
+            <p id="link-error" class="error" role="alert">{linkError}</p>
+          {/if}
+        </form>
+
+        {#if view.kind === 'failed'}
+          <div class="problem" role="alert">
+            <strong>{view.ref.owner}/{view.ref.name}</strong>
+            <p>{errorText(view.error)}</p>
+          </div>
+        {:else if view.kind === 'person-failed'}
+          <div class="problem" role="alert">
+            <strong>{view.login}</strong>
+            <p>{errorText(view.error, true)}</p>
+          </div>
+        {:else}
+          <p class="try">
+            Try
+            {#each EXAMPLES as ex, i (ex)}
+              <a href="/{ex}" onclick={(e) => { e.preventDefault(); link = `github.com/${ex}`; go(`/${ex}`); }}>{ex}</a>{i < EXAMPLES.length - 2 ? ', ' : i === EXAMPLES.length - 2 ? ' or ' : '.'}
+            {/each}
+            Or a person: <a href="/{PERSON}" onclick={(e) => { e.preventDefault(); link = `github.com/${PERSON}`; go(`/${PERSON}`); }}>{PERSON}</a>.
+            Or <a href="/explore" onclick={(e) => { e.preventDefault(); go('/explore'); }}>browse famous projects</a>,
+            or <a href="/compare" onclick={(e) => { e.preventDefault(); go('/compare'); }}>race two repos</a>.
+          </p>
+        {/if}
+      </section>
+      {#if view.kind === 'home' && showcase}
+        <section class="showcase" aria-label="An example replay">
+          <Player replay={showcase} example />
+          <p class="full">
+            An example, playing from its saved replay.
+            <a href="/{SHOWCASE.owner}/{SHOWCASE.name}" onclick={(e) => { e.preventDefault(); link = `github.com/${SHOWCASE.owner}/${SHOWCASE.name}`; go(`/${SHOWCASE.owner}/${SHOWCASE.name}`); }}>Open the full replay</a>
+          </p>
+        </section>
+      {/if}
+      {#if view.kind === 'home'}
         <form class="year" onsubmit={seeYear} novalidate>
           <label for="me">Your {RECAP_YEAR} on GitHub</label>
           <p class="sub">Your commits, top repos, busiest month and longest run, played back as a replay you can share or save as a video for Reels and TikTok.</p>
@@ -330,13 +343,8 @@
           {#if meError}<p id="me-error" class="error" role="alert">{meError}</p>{/if}
         </form>
       {/if}
-    </section>
+    </div>
     {#if view.kind === 'home' && showcase}
-      <section class="showcase" aria-labelledby="showcase-label">
-        <p class="label" id="showcase-label">Example</p>
-        <Player replay={showcase} example />
-        <a class="full" href="/{SHOWCASE.owner}/{SHOWCASE.name}" onclick={(e) => { e.preventDefault(); link = `github.com/${SHOWCASE.owner}/${SHOWCASE.name}`; go(`/${SHOWCASE.owner}/${SHOWCASE.name}`); }}>Open the full replay</a>
-      </section>
       <section class="takeaway" aria-labelledby="takeaway-title">
         <h2 id="takeaway-title">Then put it on GitHub</h2>
         <p class="lede small">Every replay comes with a card for your README. It plays on GitHub, follows its light and dark mode and catches up by itself.</p>
@@ -422,6 +430,7 @@
   main { max-width: 1240px; margin: 0 auto; padding: 22px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
 
   .home { max-width: 40rem; padding-top: 6vh; }
+  .landing { display: grid; }
   h1 { font-size: 36px; line-height: 1.1; letter-spacing: -0.025em; margin: 0 0 12px; font-weight: 700; text-wrap: balance; }
   .lede { color: var(--muted); font-size: 18px; margin: 0 0 28px; max-width: 34em; }
   label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
@@ -437,7 +446,7 @@
   .problem strong { display: block; margin-bottom: 2px; overflow-wrap: anywhere; }
   .problem p { margin: 0; }
 
-  .year { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .year { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); max-width: 40rem; }
   .year label { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 4px; }
   .sub { color: var(--muted); font-size: 15px; margin: 0 0 14px; max-width: 34em; }
   .takeaway { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 960px; }
@@ -447,9 +456,9 @@
   .cards figure { margin: 0; }
   .cards img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
   .cards figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
-  .showcase { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); max-width: 960px; }
-  .label { margin: 0 0 14px; color: var(--muted); font-size: 14px; font-weight: 600; }
-  .full { display: inline-block; margin-top: 14px; color: var(--ink); font-size: 15px; font-weight: 600; }
+  .showcase { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); min-width: 0; }
+  .full { margin: 14px 0 0; color: var(--muted); font-size: 14px; }
+  .full a { color: var(--ink); font-weight: 600; margin-left: 4px; }
 
   .loading { max-width: 40rem; padding-top: 4vh; }
   .repo { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
@@ -464,5 +473,13 @@
     main { padding: 32px 40px 56px; }
     h1 { font-size: 48px; }
     .cards { grid-template-columns: 1fr 1fr; }
+  }
+  /* wide screens: the pitch and the link box on the left, the example playing beside them */
+  @media (min-width: 1180px) {
+    .landing { grid-template-columns: minmax(0, 29rem) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: 'home show' 'year show'; column-gap: 72px; align-items: start; }
+    .home { grid-area: home; }
+    .year { grid-area: year; }
+    .showcase { grid-area: show; margin-top: 0; padding: 6vh 0 0; border-top: 0; }
+    h1 { font-size: 50px; }
   }
 </style>
