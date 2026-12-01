@@ -30,8 +30,9 @@ arriving or taking over, the busiest stretch, a big cleanup.
   Reels, TikTok and Shorts. Or a GIF: the replay squeezed into a 16-second loop, for places that show
   a picture but won't play a video.
 - **Put it in your README.** The card above is one line of HTML, in GitHub's light and dark
-  themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, so it
-  catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,
+  themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, which is
+  updated whenever someone opens the page, and each night for every repo whose card was shown in the
+  last month. Under "Change how it looks" you can set the speed,
   hide parts of it, drop the background, add a border and pick a width; the line you copy keeps it.
 
 **Races.** `/compare?a=owner/repo&b=owner/repo` puts two projects on one chart, in commits, files
@@ -68,8 +69,10 @@ so the page builds a replay in small steps:
 - `GET /api/replay/:owner/:name` returns the saved replay, or what's needed to build one. It also
   notes the repo's stars, forks, watchers and open issues, and its weekly npm downloads when the
   repo's own `package.json` names a public package that points back at it.
-- `GET /api/history` reads 500 commits per call. Histories over 5,000 commits are sampled instead
-  (`GET /api/buckets`): 60 slices of time, each with its commit count and a sample.
+- `GET /api/history` reads 500 commits per call, as five pages of 100 asked for at once. GitHub's
+  page cursors are the head commit and a count, so the page asks for every call at once too, and
+  checks they join up. Histories over 5,000 commits are sampled instead (`GET /api/buckets`): 60
+  slices of time, each with its commit count and a sample.
 - `GET /api/trees` lists the files at up to 60 points in time. Big file lists are read in parts.
 - `POST /api/replay` saves the finished replay to KV.
 
@@ -116,7 +119,11 @@ Everything else reads saved replays and never calls GitHub:
 - `GET /api/og-race?a=owner/repo&b=owner/repo`: a race's picture for link previews, both projects'
   files on one chart.
 - `/:name`: the app's page with that person's title and preview picture filled in.
-- `GET /api/saved/:owner/:name`: the replay on the home page.
+- `GET /api/saved/:owner/:name`: the newest saved replay, which opens at once while the page checks
+  GitHub for newer commits.
+- `GET /api/cards`: the repos whose card was shown in the last month. Each night
+  `.github/workflows/refresh-cards.yml` runs `scripts/refresh-cards.ts`, which opens each of them the
+  way the page does, so the ones with new commits are rebuilt and saved.
 - `/:owner/:name`: the app's page with that repo's title and preview picture filled in.
 
 The page draws both views on a canvas (`src/lib/stage.ts`). Videos are made in the browser with

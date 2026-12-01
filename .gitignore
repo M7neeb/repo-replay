@@ -5,3 +5,4 @@ test-results/
 playwright-report/
 .dev.vars
 .env*
+.refresh/

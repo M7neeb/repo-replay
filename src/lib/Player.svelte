@@ -334,7 +334,7 @@
       </a>
       <CardMaker
         heading="Put it in a README"
-        blurb="Paste the line into this repo’s README, or into your profile README to show the project there. Pick a style: both play on GitHub, follow its light and dark mode, and catch up whenever someone opens this page."
+        blurb="Paste the line into this repo’s README, or into your profile README to show the project there. Pick a style: both play on GitHub, follow its light and dark mode, and catch up with new commits every night."
         group="card-style"
         card={(o) => cardUrl(origin, replay.repo.owner, replay.repo.name, o)}
         href="{origin}/{replay.repo.owner}/{replay.repo.name}"

@@ -1,0 +1,26 @@
+name: Refresh cards
+
+# README cards show the newest saved replay. Each night, every repo whose card was shown in the last
+# month is rebuilt if it has new commits, so cards keep up even when nobody opens the repo's page.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vite build --ssr scripts/refresh-cards.ts --outDir .refresh --emptyOutDir
+      - run: node .refresh/refresh-cards.js
