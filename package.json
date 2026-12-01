@@ -30,7 +30,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "gifenc": "^1.0.3",
+    "gifenc": "1.0.3",
     "mediabunny": "1.65.2"
   },
   "license": "MIT"
