@@ -330,11 +330,12 @@ export class Stage {
     // grid
     const step = niceMax(this.yMax / 3);
     ctx.lineWidth = 1;
+    const ticks: number[] = [];
     for (let g = step; g < this.yMax; g += step) {
       const y = Math.round(Y(g)) + 0.5;
       ctx.strokeStyle = th.grid;
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-      if (!card) this.text(ctx, (this.data.axis ?? short)(g), x0 + 2, y - 5, 11, 500, th.muted);
+      ticks.push(g);
     }
     ctx.strokeStyle = th.faint;
     ctx.beginPath(); ctx.moveTo(x0, yBase + 0.5); ctx.lineTo(x1, yBase + 0.5); ctx.stroke();
@@ -391,13 +392,19 @@ export class Stage {
     });
 
     this.flags(ctx, th, left, t, X, Y, yTop, card || box.w < 600, opts);
-    if (left > m.t0) {
+    // history scrolling off the left fades out; it eases away as the camera pulls back to the whole of it
+    const hidden = edgeFade(left, m.t0, span);
+    if (hidden > 0) {
       const g = ctx.createLinearGradient(x0, 0, x0 + 46, 0);
       g.addColorStop(0, th.surface);
       g.addColorStop(1, `${th.surface}00`);
+      ctx.globalAlpha = hidden;
       ctx.fillStyle = g;
       ctx.fillRect(x0 - 1, yTop, 47, yBase - yTop);
+      ctx.globalAlpha = 1;
     }
+    // the scale's numbers go over the fade, so they never lose their first digit
+    if (!card) for (const g of ticks) this.text(ctx, (this.data.axis ?? short)(g), x0 + 2, Math.round(Y(g)) + 0.5 - 5, 11, 500, th.muted);
 
     if (!ending) {
       ctx.strokeStyle = th.ink;
@@ -456,7 +463,8 @@ export class Stage {
 
   private axis(ctx: Ctx, th: Theme, x0: number, x1: number, yBase: number, left: number, right: number, X: (a: number) => number, skip: number) {
     const put = (s: string, x: number) => {
-      if (Math.abs(x - skip) > 44 && x >= x0 && x <= x1) this.text(ctx, s, x, yBase + 17, 11.5, 500, th.muted, 'center');
+      const half = this.measure(ctx, s, 11.5, 500) / 2;
+      if (Math.abs(x - skip) > 44 && x - half >= x0 - 2 && x <= x1) this.text(ctx, s, x, yBase + 17, 11.5, 500, th.muted, 'center');
     };
     if (right - left < 2 * DAY) {
       const step = [1, 2, 3, 6, 12].map((h) => h * 3600).find((h) => ((right - left) / h) * 48 <= x1 - x0) ?? 12 * 3600;
@@ -783,4 +791,9 @@ export class Stage {
       x += w;
     }
   }
+}
+
+/** How strongly the ticker fades its left edge: fully once a twentieth of the history is off screen, not at all with none. */
+export function edgeFade(left: number, t0: number, span: number): number {
+  return Math.min(1, Math.max(0, (left - t0) / Math.max(span * 0.05, 1)));
 }

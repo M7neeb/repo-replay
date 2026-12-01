@@ -74,8 +74,8 @@
   h1 { font-size: 36px; line-height: 1.1; letter-spacing: -0.025em; margin: 0 0 12px; font-weight: 700; text-wrap: balance; }
   .lede { color: var(--muted); font-size: 18px; margin: 0 0 24px; max-width: 36em; }
   .bar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 8px 0; margin: 0 -2px; }
-  .groups { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
-  .groups::-webkit-scrollbar { display: none; }
+  /* wraps rather than scrolls: on a phone a half-hidden chip is easy to miss */
+  .groups { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
   .groups button { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
   .groups button:hover { border-color: var(--muted); }
   .groups button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--surface); }

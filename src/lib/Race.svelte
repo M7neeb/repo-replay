@@ -12,7 +12,7 @@
   import { parseRepoUrl, type RepoRef } from './repoUrl';
   import { summarize } from './summary';
   import SaveVideo from './SaveVideo.svelte';
-  import type { VideoFormat } from './video';
+  import type { SaveKind } from './saveTiming';
 
   // Two repos on one chart. Both are read (or opened from their saved copies) side by side, then raced by
   // date or from their first commits, in commits, files or size.
@@ -60,6 +60,11 @@
   const r = $derived(replays ? race(raceLine(replays[0], measure), raceLine(replays[1], measure), align) : null);
   const events = $derived(r ? raceEvents(r) : []);
   const value = $derived(measure === 'bytes' ? bytesText : (n: number) => `${fmt(n)} ${measure === 'commits' ? (Math.round(n) === 1 ? 'commit' : 'commits') : Math.round(n) === 1 ? 'file' : 'files'}`);
+  // "1,038 files" as the number and its unit, so the unit can be smaller and the pair fits a phone
+  const unitOf = (v: string): [string, string] => {
+    const m = /^(\S+)(\s.+)$/.exec(v);
+    return m ? [m[1], m[2]] : [v, ''];
+  };
   const short = $derived(measure === 'bytes' ? bytesText : (n: number) => compact(Math.round(n)));
   const stage = $derived(r ? new RaceStage(r, events, value, short) : null);
   const duration = $derived(replays && r ? durationFor(r.x1 - r.x0, Math.max(replays[0].repo.commits, replays[1].repo.commits)) : 20);
@@ -153,13 +158,13 @@
     ];
   });
 
-  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+  async function makeTheVideo(kind: SaveKind, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     if (!r || !replays) throw new Error('nothing to race');
     const { makeRaceVideo } = await import('./raceVideo');
     // its own stage, so the video's scale starts fresh whatever the page is showing
     const own = new RaceStage(r, events, value, short);
     const about = `${measure === 'bytes' ? 'Size' : measure === 'commits' ? 'Commits' : 'Files'}, ${align === 'date' ? 'by date' : 'from each one’s first commit'}`;
-    return makeRaceVideo({ race: r, events, stage: own, about, value, theme: dark ? 'dark' : 'light', format }, Math.max(replays[0].repo.commits, replays[1].repo.commits), { signal, onProgress });
+    return makeRaceVideo({ race: r, events, stage: own, about, value, theme: dark ? 'dark' : 'light' }, kind, Math.max(replays[0].repo.commits, replays[1].repo.commits), { signal, onProgress });
   }
 
   let copied = $state(false);
@@ -215,8 +220,8 @@
     </div>
   {:else if r && stage}
     <div class="board">
-      <div class="score ca"><span class="n" data-testid="count-a">{value(now[0])}</span><span class="who">{r.a.label}</span></div>
-      <div class="score cb"><span class="n" data-testid="count-b">{value(now[1])}</span><span class="who">{r.b.label}</span></div>
+      <div class="score ca"><span class="n" data-testid="count-a">{#each [unitOf(value(now[0]))] as [num, unit]}{num}<small>{unit}</small>{/each}</span><span class="who">{r.a.label}</span></div>
+      <div class="score cb"><span class="n" data-testid="count-b">{#each [unitOf(value(now[1]))] as [num, unit]}{num}<small>{unit}</small>{/each}</span><span class="who">{r.b.label}</span></div>
     </div>
     <p class="caption" data-testid="race-caption">
       {#if caption}{#key caption}<span class="said" in:fly={enter}>{#each captionParts(caption) as part, i (i)}{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}{/each}</span>{/key}{:else}&nbsp;{/if}
@@ -265,7 +270,7 @@
     </table>
 
     <div class="video">
-      {#key `${measure}-${align}`}<SaveVideo make={makeTheVideo} fileName="{r.a.name}-vs-{r.b.name}.mp4" shareTitle="{r.a.label} vs {r.b.label}" seconds={duration + 4} />{/key}
+      {#key `${measure}-${align}`}<SaveVideo make={makeTheVideo} fileName="{r.a.name}-vs-{r.b.name}.mp4" shareTitle="{r.a.label} vs {r.b.label}" {duration} />{/key}
     </div>
     <div class="actions">
       <button class="btn" onclick={copyLink}>{copied ? 'Link copied' : 'Copy link to this race'}</button>
@@ -297,9 +302,10 @@
   .meter i { display: block; height: 100%; background: var(--ink); border-radius: 3px; transition: width 0.3s ease-out; }
   .status { margin: 8px 0 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
   .board { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
-  .score { display: grid; gap: 2px; border-left: 3px solid var(--s1); padding-left: 12px; min-width: 0; }
+  .score { display: grid; gap: 2px; border-left: 3px solid var(--s1); padding-left: 12px; min-width: 0; container-type: inline-size; }
   .score.cb { border-color: var(--s2); }
-  .score .n { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .score .n { font-size: min(32px, 19cqi); font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+  .score .n small { font-size: 0.55em; font-weight: 600; letter-spacing: 0; color: var(--muted); }
   .score .who { color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caption { font-size: 20px; font-weight: 500; margin: 14px 0 6px; min-height: 1.4em; }
   .said { display: inline-block; }
@@ -332,6 +338,6 @@
     .pick { grid-template-columns: 1fr auto 1fr auto; }
     .and { display: block; }
     h1 { font-size: 44px; }
-    .score .n { font-size: 40px; }
+    .score .n { font-size: min(40px, 19cqi); }
   }
 </style>

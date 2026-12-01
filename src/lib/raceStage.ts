@@ -66,10 +66,18 @@ export class RaceStage {
       this.text(ctx, this.short(g), x0 + 2, y - 5, 11, 500, th.muted);
     }
     ctx.strokeStyle = th.faint; ctx.beginPath(); ctx.moveTo(x0, yBase + 0.5); ctx.lineTo(x1, yBase + 0.5); ctx.stroke();
+    // where the date rides along the axis, so no year is drawn under it
+    const pill = opts.ending ? null : (() => {
+      const dw = this.measure(ctx, this.when(now), 11.5, 700) + 14;
+      const dx = clamp(X(now) - dw / 2, x0, x1 - dw);
+      return [dx - 4, dx + dw + 4];
+    })();
     for (const [at, label] of this.ticks(x1 - x0)) {
       const tx = X(at);
       ctx.strokeStyle = th.faint; ctx.beginPath(); ctx.moveTo(tx + 0.5, yBase); ctx.lineTo(tx + 0.5, yBase + 4); ctx.stroke();
-      this.text(ctx, label, tx, yBase + 18, 11, 500, th.muted, 'center');
+      // a year too near either end would be cut in half; its tick is enough
+      const half = this.measure(ctx, label, 11, 500) / 2;
+      if (tx - half >= box.x && tx + half <= box.x + box.w && !(pill && tx + half > pill[0] && tx - half < pill[1])) this.text(ctx, label, tx, yBase + 18, 11, 500, th.muted, 'center');
     }
 
     // each repo: an area that fades to the baseline, then its line on top
