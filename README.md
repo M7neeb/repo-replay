@@ -27,7 +27,8 @@ arriving or taking over, the busiest stretch, a big cleanup.
 - **Share it.** Every replay has its own link (`/owner/repo`), and the link shows the project's
   chart when you paste it into a chat.
 - **Save it as a video.** An MP4 made in your browser, square for Photos, WhatsApp or X, or tall for
-  Reels, TikTok and Shorts.
+  Reels, TikTok and Shorts. Or a GIF: the replay squeezed into a 16-second loop, for places that show
+  a picture but won't play a video.
 - **Put it in your README.** The card above is one line of HTML, in GitHub's light and dark
   themes, as a live ticker or as a graph (`?style=graph`). It shows the newest saved replay, so it
   catches up whenever someone opens the page. Under "Change how it looks" you can set the speed,

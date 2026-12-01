@@ -1,6 +1,7 @@
 import { fmt, monthYear, rowAt, THEMES, wording, type ChartModel, type ThemeName } from '../../shared/chart';
 import type { Stage } from './stage';
 import { captionAt, captionParts } from './playback';
+import { RECAP_AFTER } from './saveTiming';
 
 // One frame of the saved video: a square that reads well on a phone, with the same picture as the page
 // (live ticker or graph) under the repo's name, count and caption.
@@ -16,8 +17,7 @@ export const FORMATS = {
   tall: { w: 1080, h: 1920, top: 250, bottom: 420 },
 } as const;
 export type VideoFormat = keyof typeof FORMATS;
-/** Seconds the finished replay holds before a year's recap takes over the frame. */
-export const RECAP_AFTER = 1.5;
+export { RECAP_AFTER } from './saveTiming';
 const S = 2;
 const PAD = 72;
 const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif`;

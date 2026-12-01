@@ -10,7 +10,7 @@
   import { captionAt, captionParts, cardUrl, clock, compact, durationFor, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
   import SaveVideo from './SaveVideo.svelte';
-  import type { VideoFormat } from './video';
+  import type { SaveKind } from './saveTiming';
   import { summarize } from './summary';
 
   // `example` is the copy on the home page: no side panel, and it starts when it scrolls into view
@@ -195,7 +195,7 @@
     if (e.pointerType === 'mouse') stage.pointer = null;
   }
 
-  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+  async function makeTheVideo(format: SaveKind, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     const { makeVideo } = await import('./saveVideo');
     const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
     return makeVideo(fileModel, replay.repo.commits, { theme: dark ? 'dark' : 'light', data: stageData(replay, fileModel), view, format, signal, onProgress });
@@ -320,7 +320,7 @@
     </ul>
 
     <div class="actions">
-      <SaveVideo make={makeTheVideo} fileName="{replay.repo.owner}-{replay.repo.name}-replay.mp4" shareTitle="How {replay.repo.owner}/{replay.repo.name} grew" seconds={duration + 4} />
+      <SaveVideo make={makeTheVideo} fileName="{replay.repo.owner}-{replay.repo.name}-replay.mp4" shareTitle="How {replay.repo.owner}/{replay.repo.name} grew" {duration} />
       <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
         {copied ? 'Link copied' : 'Copy link'}

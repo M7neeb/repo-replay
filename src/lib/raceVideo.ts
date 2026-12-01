@@ -2,7 +2,7 @@ import { THEMES, type ThemeName } from '../../shared/chart';
 import { raceCaption, valuesAt, type Race, type RaceEvent } from '../../shared/race';
 import { durationFor } from './playback';
 import type { RaceStage } from './raceStage';
-import { encodeVideo, frameCount, progressAtFrame } from './saveVideo';
+import { encodeSaved, frameCount, progressAtFrame, timing, type SaveKind } from './saveVideo';
 import { FORMATS, type VideoFormat } from './video';
 
 // A race as a video: the pair's names, both scores, the caption and the chart, square or tall, held on
@@ -119,9 +119,9 @@ export function raceDuration(r: Race, commits: number): number {
   return durationFor(r.x1 - r.x0, commits);
 }
 
-export async function makeRaceVideo(f: RaceFrame, commits: number, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<Blob> {
-  const duration = raceDuration(f.race, commits);
-  const total = frameCount(duration);
-  return encodeVideo(f.format, total, (ctx, i) => drawRaceFrame(ctx, f, progressAtFrame(i, duration)), opts);
+export async function makeRaceVideo(f: Omit<RaceFrame, 'format'>, kind: SaveKind, commits: number, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<Blob> {
+  const { duration, fps, shape } = timing(kind, raceDuration(f.race, commits));
+  const frame = { ...f, format: shape };
+  return encodeSaved(kind, frameCount(duration, false, fps), fps, (ctx, i) => drawRaceFrame(ctx, frame, progressAtFrame(i, duration, fps)), opts);
 }
 

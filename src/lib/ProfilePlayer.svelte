@@ -9,7 +9,7 @@
   import { captionParts, clock, compact, durationFor, personCaptionAt, personCardUrl, timeAt } from './playback';
   import CardMaker from './CardMaker.svelte';
   import SaveVideo from './SaveVideo.svelte';
-  import type { VideoFormat } from './video';
+  import type { SaveKind } from './saveTiming';
   import { profileView } from './profileStage';
   import { Stage, type View } from './stage';
 
@@ -168,7 +168,7 @@
   }
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
-  async function makeTheVideo(format: VideoFormat, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
+  async function makeTheVideo(format: SaveKind, signal: AbortSignal, onProgress: (done: number, total: number) => void) {
     const { makeVideo } = await import('./saveVideo');
     const repos = `${fmt(profile.committed.length)} ${profile.committed.length === 1 ? 'repo' : 'repos'}`;
     return makeVideo(model, profile.totals.commits, {
@@ -283,7 +283,7 @@
     {/if}
 
     <div class="actions">
-      {#key year}<SaveVideo make={makeTheVideo} fileName="{profile.login}-{year ?? 'replay'}.mp4" shareTitle={year ? `${profile.login}’s ${year} on GitHub` : `${profile.login} on GitHub, year by year`} seconds={Math.ceil(duration + (summary ? 7.5 : 4))} />{/key}
+      {#key year}<SaveVideo make={makeTheVideo} fileName="{profile.login}-{year ?? 'replay'}.mp4" shareTitle={year ? `${profile.login}’s ${year} on GitHub` : `${profile.login} on GitHub, year by year`} {duration} recap={!!summary} />{/key}
       <button class="btn" onclick={copyLink}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5.5 7.5L4 9a2.4 2.4 0 003.4 3.4L9 11M10.5 8.5L12 7a2.4 2.4 0 00-3.4-3.4L7 5"/></svg>
         {copied ? 'Link copied' : 'Copy link'}
