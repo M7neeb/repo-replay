@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { onDestroy, untrack } from 'svelte';
   import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
@@ -14,7 +15,8 @@
   import { summarize } from './summary';
 
   // `example` is the copy on the home page: no side panel, and it starts when it scrolls into view
-  let { replay, note = '', example = false }: { replay: Replay; note?: string; example?: boolean } = $props();
+  // `banner` sits under the repo's details: the page uses it to say it is catching up with newer commits
+  let { replay, note = '', example = false, banner }: { replay: Replay; note?: string; example?: boolean; banner?: Snippet } = $props();
 
   const moments = $derived(replay.moments.length ? replay.moments : findMoments(replay));
   // files, or the bytes they hold; sizes keep the folders and colours files picked
@@ -226,6 +228,7 @@
       {#if replay.repo.forks}· {compact(replay.repo.forks)} {replay.repo.forks === 1 ? 'fork' : 'forks'}{/if}
       {#if replay.repo.npm}· <span title="{replay.repo.npm.name} on npm, the week before this replay was built">{compact(replay.repo.npm.weekly)} npm downloads a week</span>{/if}
     </p>
+    {@render banner?.()}
     <div class="now" aria-live="off">
       <span class="count" data-testid="count" data-value={row.files}>{#if measure === 'bytes'}{bytesText(counted.current)} <small>of files</small>{:else}{fmt(counted.current)} {row.files === 1 ? 'file' : 'files'}{/if}</span>
       <span class="when" data-testid="when">in {monthYear(row.at)}</span>

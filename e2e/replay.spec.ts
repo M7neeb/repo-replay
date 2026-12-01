@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blocked, serveBuild, serveError, serveProfile, serveSaved, watchBlocked } from './mockApi';
+import { blocked, serveBuild, serveError, serveOlderSaved, serveProfile, serveSaved, serveShowcase, watchBlocked } from './mockApi';
 
 const scrubber = (page: Page) => page.getByRole('slider', { name: 'Position in the replay' });
 
@@ -492,6 +492,31 @@ test('a replay and a race can be saved as a GIF that loops', async ({ page }) =>
     if (head) expect(head).toEqual({ magic: 'GIF89a', loops: true, name });
   }
   expect(await blocked(page)).toEqual([]);
+});
+
+test('a saved replay opens at once while the newest commits are read, then waits for a tap', async ({ page }) => {
+  await serveOlderSaved(page);
+  await serveBuild(page, { slow: true });
+  await page.goto('/sveltejs/svelte');
+  // the older copy is up before the build is done
+  await expect(page.locator('.meta')).toContainText('to Oct 2025');
+  await expect(page.getByRole('status').filter({ hasText: /Checking GitHub|Catching up/ })).toBeVisible();
+  await expect(page.getByText('Newer commits are in, up to Nov 2026.')).toBeVisible({ timeout: 15_000 });
+  // still showing the one being watched until asked
+  await expect(page.locator('.meta')).toContainText('to Oct 2025');
+  await page.getByRole('button', { name: 'Show them' }).click();
+  await expect(page.locator('.meta')).toContainText('to Nov 2026');
+  await expect(page.getByText('Newer commits are in')).toHaveCount(0);
+});
+
+test('a saved replay that is already up to date just plays', async ({ page }) => {
+  await serveSaved(page);
+  // the same copy from both: nothing newer to catch up with
+  await serveShowcase(page);
+  await page.goto('/sveltejs/svelte');
+  await expect(page.locator('.meta')).toContainText('to Nov 2026');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.update')).toHaveCount(0);
 });
 
 test('the card maker changes the card and the README line together', async ({ page }) => {

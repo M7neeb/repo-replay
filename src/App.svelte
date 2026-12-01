@@ -6,18 +6,22 @@
   import ProfilePlayer from './lib/ProfilePlayer.svelte';
   import { loadReplay, loadSaved, LoadError, type Loaded, type Progress } from './lib/build';
   import type { Replay } from '../shared/replay';
+  import { monthYear } from '../shared/chart';
   import { plural } from './lib/summary';
   import Player from './lib/Player.svelte';
   import Gallery from './lib/Gallery.svelte';
   import Race from './lib/Race.svelte';
   import { errorText, progressShare, progressText } from './lib/messages';
 
+  // A saved replay opens at once while the page checks GitHub for newer commits; a newer replay waits
+  // for a tap rather than restarting the one being watched.
+  type Update = { kind: 'checking' } | { kind: 'reading'; progress: Progress } | { kind: 'ready'; loaded: Loaded; seconds: number };
   type View =
     | { kind: 'home' }
     | { kind: 'gallery' }
     | { kind: 'race'; a: RepoRef | null; b: RepoRef | null; key: string }
     | { kind: 'loading'; ref: RepoRef; progress: Progress }
-    | { kind: 'done'; ref: RepoRef; loaded: Loaded; seconds: number }
+    | { kind: 'done'; ref: RepoRef; loaded: Loaded; seconds: number; update?: Update }
     | { kind: 'failed'; ref: RepoRef; error: LoadError }
     | { kind: 'person-loading'; login: string; progress: ProfileProgress }
     | { kind: 'person'; login: string; loaded: LoadedProfile; seconds: number }
@@ -104,24 +108,57 @@
     const started = performance.now();
     view = { kind: 'loading', ref, progress: { stage: 'start' } };
     document.title = `${ref.owner}/${ref.name} · repo-replay`;
-    try {
-      const loaded = await loadReplay(ref, {
-        signal: mine.signal,
-        onProgress: (progress) => {
-          if (controller === mine) view = { kind: 'loading', ref, progress };
-        },
-      });
-      if (controller !== mine) return;
+    const show = (loaded: Loaded, update?: Update) => {
       const actual = { owner: loaded.replay.repo.owner, name: loaded.replay.repo.name };
-      view = { kind: 'done', ref: actual, loaded, seconds: (performance.now() - started) / 1000 };
+      view = { kind: 'done', ref: actual, loaded, seconds: (performance.now() - started) / 1000, update };
       document.title = `${actual.owner}/${actual.name} · repo-replay`;
       if (location.pathname !== `/${actual.owner}/${actual.name}`) {
         history.replaceState(null, '', `/${actual.owner}/${actual.name}`);
       }
+    };
+    // the saved copy usually comes back before GitHub has been asked whether there is anything newer
+    let early: Loaded | null = null;
+    loadSaved(ref, { signal: mine.signal })
+      .then((replay) => {
+        if (!replay || controller !== mine || view.kind !== 'loading') return;
+        early = { replay, cached: true, stale: false, saved: true };
+        show(early, { kind: 'checking' });
+      })
+      .catch(() => {});
+    try {
+      const loaded = await loadReplay(ref, {
+        signal: mine.signal,
+        onProgress: (progress) => {
+          if (controller !== mine) return;
+          if (early && view.kind === 'done') view = { ...view, update: progress.stage === 'start' ? { kind: 'checking' } : { kind: 'reading', progress } };
+          else view = { kind: 'loading', ref, progress };
+        },
+      });
+      if (controller !== mine) return;
+      // read through a function: TypeScript can't see the callbacks above change `view`
+      const open = current();
+      const first = early as Loaded | null;
+      if (!first || open.kind !== 'done') return show(loaded);
+      // the same commit (or GitHub busy): keep watching what's open; a newer one waits for a tap
+      if (loaded.replay.repo.head === first.replay.repo.head || loaded.stale) view = { ...open, loaded: { ...open.loaded, stale: loaded.stale }, update: undefined };
+      else view = { ...open, update: { kind: 'ready', loaded, seconds: (performance.now() - started) / 1000 } };
     } catch (err) {
       if (controller !== mine || (err as Error).name === 'AbortError') return;
+      const open = current();
+      if (early && open.kind === 'done') {
+        view = { ...open, loaded: { ...open.loaded, stale: true }, update: undefined };
+        return;
+      }
       view = { kind: 'failed', ref, error: err instanceof LoadError ? err : new LoadError('upstream') };
     }
+  }
+
+  const current = (): View => view;
+
+  function showNewest() {
+    if (view.kind !== 'done' || view.update?.kind !== 'ready') return;
+    const { loaded, seconds } = view.update;
+    view = { kind: 'done', ref: { owner: loaded.replay.repo.owner, name: loaded.replay.repo.name }, loaded, seconds };
   }
 
   function route() {
@@ -345,12 +382,34 @@
     {/key}
   {:else if view.kind === 'done'}
     {#key `${view.ref.owner}/${view.ref.name}@${view.loaded.replay.repo.head}`}
-      <Player replay={view.loaded.replay} note={savedNote(view)} />
+      <Player replay={view.loaded.replay} note={savedNote(view)}>
+        {#snippet banner()}
+          {#if view.kind === 'done' && view.update}
+            <p class="update" role="status" aria-live="polite">
+              {#if view.update.kind === 'ready'}
+                <span>Newer commits are in, up to {monthYear(view.update.loaded.replay.repo.headAt)}.</span>
+                <button class="link" onclick={showNewest}>Show them</button>
+              {:else}
+                <span class="pulse" aria-hidden="true"></span>
+                <span>{view.update.kind === 'checking' ? 'Checking GitHub for newer commits' : `Catching up with the newest commits: ${Math.round(progressShare(view.update.progress) * 100)}%`}</span>
+              {/if}
+            </p>
+          {/if}
+        {/snippet}
+      </Player>
     {/key}
   {/if}
 </main>
 
 <style>
+  /* the catching-up line; it fades in late so a quick check never flashes */
+  .update { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: 14px; color: var(--muted); animation: arrive 0.3s ease-out 0.8s both; }
+  .update:has(button) { color: var(--ink); animation-delay: 0s; }
+  .update .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--s1); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .update, .pulse { animation: none; } }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
   .mark { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
   .another { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunk); color: var(--muted); font-size: 14px; text-decoration: none; }

@@ -65,6 +65,25 @@ export async function serveSaved(page: Page, owner = 'sveltejs', name = 'svelte'
   );
 }
 
+/** A copy saved a year before the newest commit, as /api/saved hands it out while a new build runs. */
+export async function serveOlderSaved(page: Page, owner = 'sveltejs', name = 'svelte') {
+  const { repo: now, pieces } = fakeRepo(owner, name);
+  const repo: RepoInfo = { ...now, head: sha(2), headAt: headAt - 400 * DAY, commits: 3 };
+  const key = pieceKey(owner, name, repo.head);
+  const [, commits, first, middle] = pieces;
+  const c = commits.header as Extract<Header, { kind: 'commits' }>;
+  const data = commits.data as { authors: object[]; rows: unknown[] };
+  const older = [
+    { header: { kind: 'repo', key, repo } as Header, data: {} },
+    { header: { ...c, key, shas: c.shas.slice(1) } as Header, data: { ...data, rows: data.rows.slice(1) } },
+    { header: { ...first.header, key } as Header, data: first.data },
+    { header: { ...middle.header, key } as Header, data: middle.data },
+  ];
+  await page.route(`**/api/saved/${owner}/${name}`, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'x-replay-bundle': '1' }, body: encodeBundle('2025-10-20T10:00:00.000Z', encodePieces(older.map(signed))) }),
+  );
+}
+
 /** The saved replay the home page shows as its example. */
 export async function serveShowcase(page: Page) {
   const { pieces } = fakeRepo();
