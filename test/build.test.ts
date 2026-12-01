@@ -6,6 +6,7 @@ import { BUCKETS, MAX_ENTRIES, MAX_PIECES, MAX_SNAPSHOTS } from '../shared/piece
 import { MAX_PARTS } from '../functions/api/trees';
 import type { Env } from '../server/env';
 import { BUILD } from '../shared/bundle';
+import { latestKey, replayKey } from '../shared/replay';
 
 const DAY = 24 * 3600;
 const NOW = Math.floor(Date.parse('2026-11-20T12:00:00Z') / 1000);
@@ -18,6 +19,7 @@ const empty: FakeRepo = { owner: 'ana', name: 'empty', commits: 0, files: 0, fir
 const single: FakeRepo = { owner: 'ana', name: 'hello', commits: 1, files: 1, firstAt: NOW, headAt: NOW };
 
 let gh: ReturnType<typeof fakeGitHub>;
+const noWait = async () => {};
 
 function setup(options?: Parameters<typeof fakeGitHub>[1], withKv = true) {
   gh = fakeGitHub([tiny, medium, huge, wide, empty, single], options);
@@ -159,8 +161,32 @@ describe('building a replay', () => {
   });
 
   it('gives up when one time slice keeps failing', async () => {
-    const { api } = setup({ maxBucketsPerQuery: 1, flakyBuckets: [7, 7] });
-    await expect(loadReplay({ owner: 'big', name: 'kernel' }, { api })).rejects.toMatchObject({ kind: 'upstream' });
+    const { api } = setup({ maxBucketsPerQuery: 1, flakyBuckets: [7, 7, 7, 7, 7, 7, 7, 7] });
+    await expect(loadReplay({ owner: 'big', name: 'kernel' }, { api, wait: noWait })).rejects.toMatchObject({ kind: 'upstream' });
+  });
+
+  it('asks again when GitHub fails a file list now and then, as it did for Linux', async () => {
+    const waits: number[] = [];
+    const { api } = setup({ failingTrees: 2 });
+    const out = await loadReplay({ owner: 'acme', name: 'widget' }, { api, wait: async (ms) => waits.push(ms) });
+    expect(out.cached).toBe(false);
+    expect(out.replay.snapshots.at(-1)!.files).toBe(1800);
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  it('opens the last saved copy when a new build fails on GitHub’s side', async () => {
+    const { env, kv } = setup();
+    await loadReplay({ owner: 'ana', name: 'notes' }, { api: apiFor(env) });
+    // the copy was saved at an older commit, so the repo has to be built again; every file list fails
+    const [key, entry] = [...kv.store].find(([k]) => k.startsWith('replay:'))!;
+    const older = 'f'.repeat(40);
+    kv.store.delete(key);
+    kv.store.set(replayKey({ owner: 'ana', name: 'notes', head: older }), entry);
+    kv.store.set(latestKey('ana', 'notes'), { value: older, metadata: null });
+    gh.state.failingTrees = 1000;
+    const out = await loadReplay({ owner: 'ana', name: 'notes' }, { api: apiFor(env), wait: noWait });
+    expect(out).toMatchObject({ cached: true, stale: true });
+    expect(out.replay.repo.name).toBe('notes');
   });
 
   it('opens from the saved copy the second time without reading the history again', async () => {

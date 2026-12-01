@@ -106,13 +106,15 @@ export interface FakeOptions {
   maxBucketsPerQuery?: number;
   /** Bucket queries that time out once before they work, by first bucket index. */
   flakyBuckets?: number[];
+  /** How many file-list requests fail before they work again, as GitHub's do now and then on huge trees. */
+  failingTrees?: number;
 }
 
 export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
   const built = new Map(repos.map((r) => [`${r.owner}/${r.name}`.toLowerCase(), new Built(r)]));
   for (const r of repos) if (r.formerly) built.set(r.formerly.toLowerCase(), built.get(`${r.owner}/${r.name}`.toLowerCase())!);
   const calls: string[] = [];
-  const state = { graphqlLeft: options.graphqlLeft ?? 5000, coreLeft: options.coreLeft ?? 5000 };
+  const state = { graphqlLeft: options.graphqlLeft ?? 5000, coreLeft: options.coreLeft ?? 5000, failingTrees: options.failingTrees ?? 0 };
   const resetAt = options.resetAt ?? Math.floor(Date.now() / 1000) + 1800;
   const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -292,6 +294,10 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
     const tree = /^\/repos\/([^/]+)\/([^/]+)\/git\/trees\/([0-9a-f]{40})$/.exec(u.pathname);
     if (tree) {
       calls.push('rest:tree');
+      if (state.failingTrees > 0) {
+        state.failingTrees--;
+        return new Response('<html>502 Bad Gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } });
+      }
       if (state.coreLeft <= 0) return json({ message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(resetAt) });
       state.coreLeft--;
       const repo = built.get(`${tree[1]}/${tree[2]}`.toLowerCase());

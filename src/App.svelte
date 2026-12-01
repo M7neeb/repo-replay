@@ -198,7 +198,7 @@
   }
 
   function savedNote(v: Extract<View, { kind: 'done' }>): string {
-    if (v.loaded.stale) return 'GitHub is busy, so this is the last saved copy and may miss the newest commits.';
+    if (v.loaded.stale) return 'GitHub couldn’t send the newest commits just now, so this is the last saved copy.';
     if (v.loaded.cached) return '';
     return `Built in ${v.seconds.toFixed(1)} s${v.loaded.saved ? ' and saved, so it opens straight away next time' : ''}.`;
   }
@@ -341,7 +341,7 @@
     </section>
   {:else if view.kind === 'person'}
     {#key `${view.login}@${view.loaded.profile.years.at(-1)?.readAt}`}
-      <ProfilePlayer full={view.loaded.profile} pieces={view.loaded.pieces} year={yearFromUrl()} note={view.loaded.stale ? 'GitHub is busy, so this is the last saved copy.' : view.loaded.cached ? '' : `Built in ${view.seconds.toFixed(1)} s${view.loaded.saved ? ' and saved' : ''}.`} />
+      <ProfilePlayer full={view.loaded.profile} pieces={view.loaded.pieces} year={yearFromUrl()} note={view.loaded.stale ? 'GitHub couldn’t send the newest commits just now, so this is the last saved copy.' : view.loaded.cached ? '' : `Built in ${view.seconds.toFixed(1)} s${view.loaded.saved ? ' and saved' : ''}.`} />
     {/key}
   {:else if view.kind === 'done'}
     {#key `${view.ref.owner}/${view.ref.name}@${view.loaded.replay.repo.head}`}

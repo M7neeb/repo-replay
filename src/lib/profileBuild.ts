@@ -2,7 +2,7 @@ import type { ApiError, StoreResponse } from '../../shared/api';
 import { decodeBundle, encodePieces } from '../../shared/bundle';
 import { decodePiece, type Signed } from '../../shared/pieces';
 import { DETAIL_REPOS, profileFromPieces, type Profile, type ProfilePiece, type UserHeader } from '../../shared/profile';
-import { LoadError, type Api } from './build';
+import { call, LoadError, type Api } from './build';
 
 export type ProfileProgress = { stage: 'start' } | { stage: 'years'; done: number; total: number } | { stage: 'save' };
 
@@ -67,7 +67,7 @@ async function repoDetails(api: Api, login: string, profile: Profile): Promise<S
 /** A person's public history: the saved copy when it's recent, otherwise read year by year and saved. */
 export async function loadProfile(
   login: string,
-  opts: { api?: Api; onProgress?: (p: ProfileProgress) => void; signal?: AbortSignal } = {},
+  opts: { api?: Api; onProgress?: (p: ProfileProgress) => void; signal?: AbortSignal; wait?: (ms: number) => Promise<unknown> } = {},
 ): Promise<LoadedProfile> {
   const api: Api = opts.api ?? ((path, init) => fetch(path, { ...init, signal: opts.signal }));
   const progress = opts.onProgress ?? (() => {});
@@ -96,7 +96,7 @@ export async function loadProfile(
     while (next < years.length) {
       const y = years[next++];
       opts.signal?.throwIfAborted();
-      const res = await readJson<{ piece: Signed }>(await send(api, `/api/profile/${start.user.login}/${y}`));
+      const res = await call<{ piece: Signed }>(api, `/api/profile/${start.user.login}/${y}`, undefined, opts.wait);
       signed.push(res.piece);
       progress({ stage: 'years', done: ++done, total: years.length });
     }

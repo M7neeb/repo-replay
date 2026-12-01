@@ -48,8 +48,22 @@ async function send(api: Api, path: string, init?: RequestInit): Promise<Respons
   }
 }
 
-async function call<T>(api: Api, path: string, init?: RequestInit): Promise<T> {
-  return readJson<T>(await send(api, path, init));
+// A big build makes a few hundred calls, and GitHub now and then fails one of them (Linux's file lists
+// are slow to send). Those are asked again after a pause; anything else GitHub says stands.
+const RETRY_AFTER = [1000, 3000];
+const passing = (err: unknown) => err instanceof LoadError && (err.kind === 'upstream' || err.kind === 'offline');
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function call<T>(api: Api, path: string, init?: RequestInit, wait: (ms: number) => Promise<unknown> = pause, retries = RETRY_AFTER.length): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await readJson<T>(await send(api, path, init));
+    } catch (err) {
+      if (!passing(err) || attempt >= retries) throw err;
+      await wait(RETRY_AFTER[attempt]);
+    }
+  }
 }
 
 async function readJson<T>(res: Response): Promise<T> {
@@ -122,13 +136,28 @@ export async function loadSaved(ref: RepoRef, opts: { api?: Api; signal?: AbortS
   return res.ok && isBundle(res) ? replayFrom(res) : null;
 }
 
-export async function loadReplay(
-  ref: RepoRef,
-  opts: { api?: Api; onProgress?: (p: Progress) => void; signal?: AbortSignal } = {},
-): Promise<Loaded> {
+/**
+ * Opens a repo's replay: the saved copy when it is up to date, else a new build. When the build fails on
+ * GitHub's side and an older copy was saved, that copy opens instead, marked as possibly behind.
+ */
+export async function loadReplay(ref: RepoRef, opts: LoadOptions = {}): Promise<Loaded> {
+  try {
+    return await buildReplay(ref, opts);
+  } catch (err) {
+    if (!(err instanceof LoadError) || !(passing(err) || err.kind === 'busy')) throw err;
+    const older = await loadSaved(ref, opts).catch(() => null);
+    if (!older) throw err;
+    return { replay: older, cached: true, stale: true, saved: true };
+  }
+}
+
+type LoadOptions = { api?: Api; onProgress?: (p: Progress) => void; signal?: AbortSignal; wait?: (ms: number) => Promise<unknown> };
+
+async function buildReplay(ref: RepoRef, opts: LoadOptions): Promise<Loaded> {
   const api: Api = opts.api ?? ((path, init) => fetch(path, { ...init, signal: opts.signal }));
   const progress = opts.onProgress ?? (() => {});
   const check = () => opts.signal?.throwIfAborted();
+  const ask = <T>(path: string, init?: RequestInit, retries?: number) => call<T>(api, path, init, opts.wait, retries);
 
   progress({ stage: 'start' });
   const first = await send(api, `/api/replay/${ref.owner}/${ref.name}`);
@@ -152,7 +181,7 @@ export async function loadReplay(
   const treeQ = (sha: string, extra: Record<string, string | number> = {}) => `/api/trees?${q(repo, { shas: sha, ...extra })}`;
   const readParts = async (sha: string, parts: number, depth: number) => {
     const all = await inParallel(
-      Array.from({ length: parts }, (_, part) => () => call<TreePartResponse>(api, treeQ(sha, { part, parts, depth }))),
+      Array.from({ length: parts }, (_, part) => () => ask<TreePartResponse>(treeQ(sha, { part, parts, depth }))),
       PARALLEL,
     );
     return all.map((r) => {
@@ -164,14 +193,14 @@ export async function loadReplay(
   // The latest file list doesn't depend on the history, so it's read alongside it. It decides how
   // deep to look, and how many snapshots fit when every file list has to be read in parts.
   const readHead = async (): Promise<{ depth: number; headFiles: number; headParts: number }> => {
-    const head = await call<TreesResponse>(api, treeQ(repo.head));
+    const head = await ask<TreesResponse>(treeQ(repo.head));
     if (head.pieces.length && head.depth !== null) {
       return { depth: head.depth, headFiles: (keep(head.pieces[0]) as TreePiece).files, headParts: 1 };
     }
     const split = head.split.find((s) => s.sha === repo.head);
     if (!split) throw new LoadError('upstream');
     const counted = await inParallel(
-      Array.from({ length: split.parts }, (_, part) => () => call<TreePartResponse>(api, treeQ(repo.head, { part, parts: split.parts }))),
+      Array.from({ length: split.parts }, (_, part) => () => ask<TreePartResponse>(treeQ(repo.head, { part, parts: split.parts }))),
       PARALLEL,
     );
     let counts: DepthCounts | null = null;
@@ -195,7 +224,7 @@ export async function loadReplay(
     do {
       check();
       const extra: Record<string, string> = after ? { after } : {};
-      const res: PieceResponse = await call<PieceResponse>(api, `/api/history?${q(repo, extra)}`);
+      const res: PieceResponse = await ask<PieceResponse>(`/api/history?${q(repo, extra)}`);
       const page = keep(res.piece) as CommitsPiece;
       page.shas.forEach((sha, i) => candidates.push({ sha, at: page.rows[i][0] }));
       done += page.shas.length;
@@ -210,20 +239,16 @@ export async function loadReplay(
     let done = 0;
     progress({ stage: 'history', done, total: BUCKETS, unit: 'parts' });
     // GitHub stops a query after about ten seconds, so a range that fails is asked for again one
-    // slice at a time.
-    const read = async (from: number, to: number, retried = false): Promise<void> => {
+    // slice at a time, and a single slice like any other call.
+    const read = async (from: number, to: number): Promise<void> => {
       check();
       let res: PieceResponse;
       try {
-        res = await call<PieceResponse>(api, `/api/buckets?${q(repo, { first: repo.firstAt, last: repo.headAt, from, to })}`);
+        res = await ask<PieceResponse>(`/api/buckets?${q(repo, { first: repo.firstAt, last: repo.headAt, from, to })}`, undefined, to - from > 1 ? 0 : undefined);
       } catch (err) {
-        if (!(err instanceof LoadError) || err.kind !== 'upstream') throw err;
-        if (to - from > 1) {
-          await inParallel(Array.from({ length: to - from }, (_, i) => () => read(from + i, from + i + 1)), PARALLEL);
-          return;
-        }
-        if (retried) throw err;
-        return read(from, to, true);
+        if (!(err instanceof LoadError) || err.kind !== 'upstream' || to - from <= 1) throw err;
+        await inParallel(Array.from({ length: to - from }, (_, i) => () => read(from + i, from + i + 1)), PARALLEL);
+        return;
       }
       const piece = keep(res.piece) as BucketsPiece;
       // The newest commit in each bucket stands for how the project looked at the end of it.
@@ -253,7 +278,7 @@ export async function loadReplay(
   await inParallel(
     batches.map((batch) => async () => {
       check();
-      const res = await call<TreesResponse>(api, treeQ(batch.join(','), { depth }));
+      const res = await ask<TreesResponse>(treeQ(batch.join(','), { depth }));
       res.pieces.forEach(keep);
       for (const s of res.split) {
         check();
@@ -270,7 +295,7 @@ export async function loadReplay(
   const replay = assemble(pieces, new Date().toISOString());
   let saved = false;
   try {
-    const res = await call<StoreResponse>(api, '/api/replay', {
+    const res = await ask<StoreResponse>('/api/replay', {
       method: 'POST',
       headers: { 'content-type': 'text/plain; charset=utf-8' },
       body: encodePieces(signed),
