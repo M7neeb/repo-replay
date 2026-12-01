@@ -108,6 +108,8 @@ export interface FakeOptions {
   flakyBuckets?: number[];
   /** How many file-list requests fail before they work again, as GitHub's do now and then on huge trees. */
   failingTrees?: number;
+  /** History cursors GitHub hands out in another shape than "<head> <index>", which nothing can work out ahead. */
+  opaqueCursors?: boolean;
 }
 
 export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
@@ -235,7 +237,14 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
       const from = repo.byOid.get(variables.oid);
       if (!from) return json({ data: { repository: { object: null } } });
       const reachable = repo.newestFirst.slice(repo.newestFirst.indexOf(from));
-      const offset = (cursor: string | null) => (cursor ? Number(cursor.split(' ')[1]) + 1 : 0);
+      const offset = (cursor: string | null) => {
+        if (!cursor) return 0;
+        // like GitHub, a cursor it didn't hand out is an error
+        if (options.opaqueCursors && op === 'History' && cursor.includes(' ')) throw new Error('bad cursor');
+        const plain = options.opaqueCursors && !cursor.includes(' ') ? atob(cursor) : cursor;
+        return Number(plain.split(' ')[1]) + 1;
+      };
+      const shape = (cursor: string) => (options.opaqueCursors ? btoa(cursor) : cursor);
       if (op === 'First' || op === 'History') {
         const start = offset(variables.after);
         const size = op === 'First' ? 1 : 100;
@@ -246,7 +255,7 @@ export function fakeGitHub(repos: FakeRepo[], options: FakeOptions = {}) {
             repository: {
               object: {
                 history: {
-                  pageInfo: { hasNextPage: end < reachable.length - 1, endCursor: page.length ? `${from.oid} ${end}` : null },
+                  pageInfo: { hasNextPage: end < reachable.length - 1, endCursor: page.length ? shape(`${from.oid} ${end}`) : null },
                   nodes: page.map((c) => (op === 'First' ? { oid: c.oid, committedDate: repo.node(c).committedDate } : repo.node(c))),
                 },
               },

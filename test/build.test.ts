@@ -165,6 +165,42 @@ describe('building a replay', () => {
     await expect(loadReplay({ owner: 'big', name: 'kernel' }, { api, wait: noWait })).rejects.toMatchObject({ kind: 'upstream' });
   });
 
+  it('reads every part of a full history at once, and still in order', async () => {
+    const { api } = setup();
+    let open = 0, most = 0;
+    const counting = async (path: string, init?: RequestInit) => {
+      if (!path.startsWith('/api/history')) return api(path, init);
+      most = Math.max(most, ++open);
+      try { return await api(path, init); } finally { open--; }
+    };
+    const out = await loadReplay({ owner: 'acme', name: 'widget' }, { api: counting });
+    // 3,000 commits: six calls of 500, all in flight together
+    expect(most).toBe(6);
+    expect(out.replay.timeline).toHaveLength(3000);
+    expect(out.saved).toBe(true);
+  });
+
+  it('reads the pages one after another when GitHub’s cursors can’t be worked out ahead', async () => {
+    const { api } = setup({ opaqueCursors: true });
+    const out = await loadReplay({ owner: 'acme', name: 'widget' }, { api });
+    expect(out.replay.timeline).toHaveLength(3000);
+    expect(out.saved).toBe(true);
+  });
+
+  it('carries on one call at a time when the commit count was too low', async () => {
+    const { api } = setup();
+    // the count says 1,200, the history has 3,000: three calls at once, then the rest by following on
+    const short = async (path: string, init?: RequestInit) => {
+      const res = await api(path, init);
+      if (!path.startsWith('/api/replay/')) return res;
+      const body = await res.json();
+      if (body.status === 'build') body.repo.commits = 1200;
+      return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
+    };
+    const out = await loadReplay({ owner: 'acme', name: 'widget' }, { api: short });
+    expect(out.replay.timeline).toHaveLength(3000);
+  });
+
   it('asks again when GitHub fails a file list now and then, as it did for Linux', async () => {
     const waits: number[] = [];
     const { api } = setup({ failingTrees: 2 });
@@ -290,6 +326,7 @@ describe('when something is wrong', () => {
       },
     });
     await expect(run).rejects.toThrow();
-    expect(gh.calls.filter((c) => c === 'graphql:History').length).toBeLessThan(30);
+    // the history calls all go out at once, but none of the file lists that follow are read
+    expect(gh.calls.filter((c) => c === 'rest:tree').length).toBeLessThanOrEqual(1);
   });
 });

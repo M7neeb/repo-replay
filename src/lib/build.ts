@@ -34,6 +34,8 @@ export class LoadError extends Error {
 }
 
 const BUCKETS_PER_CALL = 5;
+// five pages of a hundred, as /api/history reads them
+const COMMITS_PER_CALL = 500;
 const ONE_SLICE_ABOVE = 300_000;
 const PARALLEL = 6;
 // Roughly how many files one call can read and still stay inside the server's CPU budget.
@@ -91,6 +93,11 @@ async function inParallel<T>(jobs: (() => Promise<T>)[], limit: number): Promise
   };
   await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
   return out;
+}
+
+/** Where each history call starts: GitHub's cursors are "<head> <index of the last commit before it>". */
+export function historyCursors(head: string, commits: number): (string | null)[] {
+  return Array.from({ length: Math.max(1, Math.ceil(commits / COMMITS_PER_CALL)) }, (_, i) => (i ? `${head} ${i * COMMITS_PER_CALL - 1}` : null));
 }
 
 /**
@@ -218,19 +225,36 @@ async function buildReplay(ref: RepoRef, opts: LoadOptions): Promise<Loaded> {
 
 
   if (!repo.sampled) {
-    let after: string | null = null;
     let done = 0;
     progress({ stage: 'history', done, total: repo.commits, unit: 'commits' });
-    do {
+    const readPage = async (after: string | null, retries?: number) => {
       check();
-      const extra: Record<string, string> = after ? { after } : {};
-      const res: PieceResponse = await ask<PieceResponse>(`/api/history?${q(repo, extra)}`);
-      const page = keep(res.piece) as CommitsPiece;
-      page.shas.forEach((sha, i) => candidates.push({ sha, at: page.rows[i][0] }));
-      done += page.shas.length;
+      const res = await ask<PieceResponse>(`/api/history?${q(repo, after ? { after } : {})}`, undefined, retries);
+      done += (decodePiece(res.piece.body) as CommitsPiece).shas.length;
       progress({ stage: 'history', done: Math.min(done, repo.commits), total: repo.commits, unit: 'commits' });
+      return res.piece;
+    };
+    // Every call's starting point is known from the commit count (see historyCursors), so they all go
+    // at once. The pages are then kept in order; if the count was off, the rest is read one by one.
+    const read = new Map<string | null, Signed>();
+    const starts = historyCursors(repo.head, repo.commits);
+    // a call that starts at a worked-out cursor is only a head start: if it fails, that part is read in order below
+    const ahead = (after: string | null) => after === null
+      ? readPage(after)
+      : readPage(after, 0).catch((err) => {
+        if ((err as Error).name === 'AbortError') throw err;
+        return null;
+      });
+    const pages = await inParallel(starts.map((after) => () => ahead(after)), PARALLEL);
+    starts.forEach((after, i) => pages[i] && read.set(after, pages[i]));
+    let after: string | null = null;
+    for (;;) {
+      const signedPage = read.get(after) ?? (await readPage(after));
+      const page = keep(signedPage) as CommitsPiece;
+      page.shas.forEach((sha, i) => candidates.push({ sha, at: page.rows[i][0] }));
+      if (!page.next) break;
       after = page.next;
-    } while (after);
+    }
   } else {
     // Very long histories time out at GitHub with several slices per query, so don't even try.
     const perCall = repo.commits > ONE_SLICE_ABOVE ? 1 : BUCKETS_PER_CALL;
