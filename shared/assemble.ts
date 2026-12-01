@@ -230,7 +230,39 @@ export function assemble(pieces: Piece[], builtAt: string): Replay {
   });
   snapshots.sort((a, b) => a.at - b.at);
 
-  return { format: FORMAT, builtAt, repo, timeline, authors, paths, snapshots: withoutStrays(snapshots), moments: [] };
+  const tops = new Map(snapshots.map((sn) => {
+    const m = new Map<string, number>();
+    for (const e of sn.entries) {
+      const path = paths[e[0]], cut = path.indexOf('/');
+      const k = cut < 0 ? '(files)' : path.slice(0, cut + 1);
+      m.set(k, (m.get(k) ?? 0) + e[2]);
+    }
+    return [sn, m];
+  }));
+  const kept = withoutStrays(withoutSideHistories(snapshots, (sn) => tops.get(sn)!));
+  return { format: FORMAT, builtAt, repo, timeline, authors, paths, snapshots: kept, moments: [] };
+}
+
+/**
+ * Leaves out points taken on a history that was merged in from elsewhere. Some projects bring another
+ * project's commits along with its files moved into one folder (React's compiler under compiler/, Rust's
+ * library under library/). A point picked by date can land on one of those commits, and then the whole
+ * project seems to shrink to that one folder. A real project's point always has files outside a single
+ * folder, so a point with every file in one folder, after a point with most of its files elsewhere, is
+ * one of those. The first and the newest point are always kept.
+ */
+export function withoutSideHistories<T extends { files: number }>(list: T[], top: (p: T) => Map<string, number>): T[] {
+  const out: T[] = [];
+  list.forEach((p, i) => {
+    const before = out[out.length - 1];
+    if (i > 0 && i < list.length - 1 && before && before.files >= 50 && p.files > 0) {
+      const folders = [...top(p)];
+      const only = folders.length === 1 && folders[0][0] !== '(files)' ? folders[0][0] : null;
+      if (only && (top(before).get(only) ?? 0) < before.files / 2) return;
+    }
+    out.push(p);
+  });
+  return out;
 }
 
 /**

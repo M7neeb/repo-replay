@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assemble, median, typical, withoutStrays } from './assemble';
+import { assemble, median, typical, withoutSideHistories, withoutStrays } from './assemble';
 import { bucketEdges, BUCKETS, pieceKey, type Piece } from './pieces';
 
 it('takes the middle value', () => {
@@ -48,5 +48,32 @@ describe('points from side branches', () => {
     expect(withoutStrays(pts([3, 12, 2, 14])).map((p) => p.files)).toEqual([3, 12, 2, 14]);
     expect(withoutStrays(pts([50, 1000, 1100])).map((p) => p.files)).toEqual([50, 1000, 1100]);
     expect(withoutStrays(pts([1000, 1100, 90])).map((p) => p.files)).toEqual([1000, 1100, 90]);
+  });
+});
+
+describe('points on a history merged in from another project', () => {
+  type P = { files: number; top: Map<string, number> };
+  const p = (...folders: [string, number][]): P => ({ files: folders.reduce((n, [, f]) => n + f, 0), top: new Map(folders) });
+  const files = (list: P[]) => withoutSideHistories(list, (x) => x.top).map((x) => x.files);
+
+  it('are left out: React’s compiler and Rust’s library, as read from GitHub', () => {
+    const react = [
+      p(['packages/', 1753], ['fixtures/', 431], ['scripts/', 226], ['(files)', 32]),
+      p(['compiler/', 459]), p(['compiler/', 642]), p(['compiler/', 1713]), p(['compiler/', 3416]),
+      p(['packages/', 1908], ['fixtures/', 432], ['scripts/', 218], ['(files)', 35]),
+      p(['compiler/', 4042], ['packages/', 1957], ['fixtures/', 432], ['scripts/', 216], ['(files)', 48]),
+    ];
+    expect(files(react)).toEqual([2442, 2593, 6695]);
+    const rust = [p(['doc/', 1], ['src/', 1], ['(files)', 4]), p(['src/', 6936], ['mk/', 52], ['(files)', 16]), p(['library/', 232]), p(['tests/', 41628], ['src/', 13214], ['compiler/', 2901], ['library/', 2297], ['(files)', 57])];
+    expect(files(rust)).toEqual([6, 7004, 60097]);
+  });
+
+  it('keep a project that moves everything into one folder, a small project, and both ends', () => {
+    // a real move: src/ becomes packages/, but the files at the top stay
+    expect(files([p(['src/', 500], ['(files)', 9]), p(['packages/', 520], ['(files)', 9]), p(['packages/', 600], ['(files)', 9])])).toEqual([509, 529, 609]);
+    // everything under one folder from the start
+    expect(files([p(['src/', 80]), p(['src/', 90]), p(['src/', 120])])).toEqual([80, 90, 120]);
+    expect(files([p(['a/', 10], ['(files)', 5]), p(['b/', 12]), p(['a/', 20], ['(files)', 5])])).toEqual([15, 12, 25]);
+    expect(files([p(['src/', 900], ['(files)', 9]), p(['lib/', 30])])).toEqual([909, 30]);
   });
 });

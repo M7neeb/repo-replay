@@ -1,4 +1,4 @@
-import { buildTimeline, checkStructure, withoutStrays } from './assemble';
+import { buildTimeline, checkStructure, withoutSideHistories, withoutStrays } from './assemble';
 import type { LightSnapshot } from './chart';
 import { innerFolders } from './graphCard';
 import type { MomentInput } from './moments';
@@ -38,5 +38,5 @@ export function cardInput(signed: Signed[], opts: { inner?: boolean } = {}): (Mo
   const inner = opts.inner && head && head.parts.length <= INNER_PARTS
     ? innerFolders([], head.parts.flatMap((i) => (decodePiece(signed[i].body) as Piece & { entries: [string, number, number][] }).entries))
     : [];
-  return { repo: structure.repo, snapshots: withoutStrays(snapshots), timeline, inner };
+  return { repo: structure.repo, snapshots: withoutStrays(withoutSideHistories(snapshots, (sn) => sn.counts)), timeline, inner };
 }
