@@ -81,7 +81,7 @@ can only contain data that came from GitHub.
 
 Profiles are read the same way, one year per call:
 
-- `GET /api/profile/:name` returns the saved profile when it's less than a day old, or the person and
+- `GET /api/profile/:name` returns the saved profile when it's less than six hours old, or the person and
   the years to read.
 - `GET /api/profile/:name/:year` reads one year: commits per repo per week, plus that year's pull
   requests, issues and reviews. Finished years can't change, so they're cached for a month.

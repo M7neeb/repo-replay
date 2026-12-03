@@ -71,8 +71,11 @@ export interface YearData {
 }
 
 export const WEEK = 7 * 86400;
-/** A saved profile younger than this is used as it is; an older one is read again. */
-export const PROFILE_FRESH_SECONDS = 20 * 3600;
+/**
+ * A saved profile younger than this is used as it is; an older one is read again. Six hours, so work
+ * done in the morning is on the person's card by the afternoon.
+ */
+export const PROFILE_FRESH_SECONDS = 6 * 3600;
 export const MAX_YEARS = 25;
 const COPY_MIN = 20;
 
@@ -140,7 +143,10 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
   const byRepo: number[][] = [];
   const firstAt: number[] = [];
   for (const y of sorted) {
-    const offset = Math.round((yearStart(y.year) - week0) / WEEK);
+    // A year's weeks start on its own 1 January, which falls on a different weekday each year. Each is
+    // put in the week it starts in, rounding down, so nothing lands after the moment it was read (rounding
+    // to the nearest could push the last few days past the end and lose them).
+    const weekOf = (i: number) => Math.floor((yearStart(y.year) + i * WEEK - week0) / WEEK);
     for (const [repo, list] of y.repos) {
       let k = repoIndex.get(repo);
       if (k === undefined) {
@@ -150,7 +156,7 @@ export function assembleProfile(user: UserHeader, years: (YearHeader & YearData)
         firstAt.push(Infinity);
       }
       list.forEach((n, i) => {
-        const w = offset + i;
+        const w = weekOf(i);
         if (n <= 0 || w < 0 || w >= count) return;
         byRepo[k][w] += n;
         weeks[w] += n;

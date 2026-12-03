@@ -246,6 +246,24 @@ it('catches a profile card up by itself once its saved copy is a day old', async
   }
 });
 
+it('shows a person’s new work on their card the same day: a copy over six hours old is read again', async () => {
+  await loadProfile('ana', { api: apiFor(env) });
+  const key = [...kv.store.keys()].find((k) => k.startsWith('profile:'))!;
+  const old = kv.store.get(key)!;
+  const savedHoursAgo = (hours: number) => {
+    const at = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+    kv.store.set(key, { value: old.value.replace(/^(repo-replay \d+ )\S+/, `$1${at}`), metadata: { ...(old.metadata as object), builtAt: at } });
+  };
+  const reads = () => gh.calls.filter((c) => c === 'graphql:User').length;
+  const before = reads();
+  savedHoursAgo(5);
+  await apiFor(env)('/api/card/ana.svg');
+  expect(reads()).toBe(before);
+  savedHoursAgo(7);
+  await apiFor(env)('/api/card/ana.svg');
+  expect(reads()).toBe(before + 1);
+});
+
 it('reads a stale profile again only once, however many cards ask at the same time', async () => {
   await loadProfile('ana', { api: apiFor(env) });
   const key = [...kv.store.keys()].find((k) => k.startsWith('profile:'))!;
